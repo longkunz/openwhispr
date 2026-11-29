@@ -24,7 +24,6 @@ import { settingsWorkspace } from "../lib/workspaceSwitcher";
 import {
   buildSettingsNav,
   resolveSettingsSection,
-  LEGACY_SUB_TAB,
   type SettingsSectionType,
 } from "../lib/settingsNav";
 
@@ -46,15 +45,12 @@ interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialSection?: string;
-  /** Takes the user to a teamspace in Notes; the host closes Settings. */
-  onOpenTeamspace?: (localSpaceId: number) => void;
 }
 
 export default function SettingsModal({
   open,
   onOpenChange,
   initialSection,
-  onOpenTeamspace,
 }: SettingsModalProps): React.ReactElement {
   const { t } = useTranslation();
   const { isSignedIn } = useAuth();
@@ -106,30 +102,23 @@ export default function SettingsModal({
   const [activeSection, setActiveSection] = React.useState<SettingsSectionType>(() =>
     resolveSection(initialSection)
   );
-  const [initialSubTab, setInitialSubTab] = useState<string | undefined>(() =>
-    initialSection ? LEGACY_SUB_TAB[initialSection] : undefined
-  );
   const [prevOpen, setPrevOpen] = useState(open);
 
   if (open && !prevOpen && initialSection) {
     setPrevOpen(open);
     setActiveSection(resolveSection(initialSection));
-    setInitialSubTab(LEGACY_SUB_TAB[initialSection]);
   } else if (open !== prevOpen) {
     setPrevOpen(open);
-    if (!open) setInitialSubTab(undefined);
   }
 
   // The open section can disappear (manage_settings revoked, the last workspace left or
   // deleted, signed out); land on the nearest page that still exists.
   if (navKnown && !nav.some((entry) => entry.id === activeSection)) {
     setActiveSection(resolveSettingsSection(activeSection, nav));
-    setInitialSubTab(undefined);
   }
 
-  const handleSectionChange = (section: SettingsSectionType, subTab?: string): void => {
+  const handleSectionChange = (section: SettingsSectionType): void => {
     setActiveSection(section);
-    setInitialSubTab(subTab);
   };
 
   return (
@@ -156,12 +145,7 @@ export default function SettingsModal({
           : undefined
       }
     >
-      <SettingsPage
-        activeSection={activeSection}
-        onNavigateToSection={handleSectionChange}
-        initialSubTab={initialSubTab}
-        onOpenTeamspace={onOpenTeamspace}
-      />
+      <SettingsPage activeSection={activeSection} onNavigateToSection={handleSectionChange} />
     </SidebarModal>
   );
 }

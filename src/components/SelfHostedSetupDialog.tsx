@@ -24,12 +24,6 @@ export function SelfHostedSetupDialog() {
     setRemoteTranscriptionModel,
     selfHostedSttHeaders,
     setSelfHostedSttHeaders,
-    uploadRemoteTranscriptionUrl,
-    setUploadRemoteTranscriptionUrl,
-    uploadRemoteTranscriptionModel,
-    setUploadRemoteTranscriptionModel,
-    meetingRemoteTranscriptionUrl,
-    setMeetingRemoteTranscriptionUrl,
   } = useSettingsStore();
 
   const [dismissed, setDismissed] = useState(
@@ -41,19 +35,6 @@ export function SelfHostedSetupDialog() {
   const handleSaveAndContinue = () => {
     const trimmedUrl = remoteTranscriptionUrl.trim();
     if (!trimmedUrl) return;
-    if (!uploadRemoteTranscriptionUrl.trim()) {
-      setUploadRemoteTranscriptionUrl(trimmedUrl);
-      setSelfHostedSttHeaders(
-        "upload",
-        selfHostedSttHeaders.dictation.map((row) => ({ ...row }))
-      );
-      if (remoteTranscriptionModel.trim() && !uploadRemoteTranscriptionModel.trim()) {
-        setUploadRemoteTranscriptionModel(remoteTranscriptionModel.trim());
-      }
-    }
-    if (!meetingRemoteTranscriptionUrl.trim()) {
-      setMeetingRemoteTranscriptionUrl(trimmedUrl);
-    }
     localStorage.setItem(SKIPPED_KEY, "true");
     setDismissed(true);
   };

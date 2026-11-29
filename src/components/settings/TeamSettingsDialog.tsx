@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { Building2, Loader2, Settings, Trash2, User, UserCircle } from "../icons";
+import { Loader2, Settings, Trash2, User, UserCircle } from "../icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { useToast } from "../ui/useToast";
@@ -22,14 +22,13 @@ import {
 import DeleteTeamDialog from "./DeleteTeamDialog";
 import LeaveTeamDialog from "./LeaveTeamDialog";
 import TeamMembersPanel from "./TeamMembersPanel";
-import TeamSpacesPanel from "./TeamSpacesPanel";
 import { isolate } from "../../utils/bidiIsolate";
 import type { Team, Workspace } from "../../types/electron";
 
 const KEY = "settingsPage.workspace.teams";
 const NAME_MAX_LENGTH = 80;
 
-type TeamDialogTab = "general" | "members" | "spaces";
+type TeamDialogTab = "general" | "members";
 
 interface TeamSettingsDialogProps {
   team: Team;
@@ -351,10 +350,6 @@ export default function TeamSettingsDialog({
                 <UserCircle className="size-3" aria-hidden="true" />
                 {t(`${KEY}.dialog.tabMembers`)}
               </TabsTrigger>
-              <TabsTrigger value="spaces" className={TAB_TRIGGER_CLASS}>
-                <Building2 className="size-3" aria-hidden="true" />
-                {t(`${KEY}.dialog.tabSpaces`)}
-              </TabsTrigger>
             </TabsList>
             <TabsContent value="general" className="mt-4">
               {general}
@@ -364,14 +359,6 @@ export default function TeamSettingsDialog({
                 team={team}
                 workspace={workspace}
                 managed={managed}
-                onChanged={onChanged}
-                onGone={onGone}
-              />
-            </TabsContent>
-            <TabsContent value="spaces" className="mt-4">
-              <TeamSpacesPanel
-                team={team}
-                workspace={workspace}
                 onChanged={onChanged}
                 onGone={onGone}
               />

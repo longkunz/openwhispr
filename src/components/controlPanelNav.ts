@@ -1,11 +1,8 @@
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { Home, BarChart3, NotebookPen, Upload } from "./icons";
-import { isPolicyActionAllowed } from "../stores/policyRules";
-import { usePolicyStore } from "../stores/policyStore";
+import { Home } from "./icons";
 
-export type ControlPanelView =
-  "home" | "insights" | "personal-notes" | "upload";
+export type ControlPanelView = "home";
 
 export interface ControlPanelNavItem {
   id: ControlPanelView;
@@ -20,14 +17,6 @@ export interface ControlPanelNavItem {
  */
 export function useControlPanelNavItems(): ControlPanelNavItem[] {
   const { t } = useTranslation();
-  const policyActionsAllowed = usePolicyStore((state) => isPolicyActionAllowed(state));
 
-  return [
-    { id: "home", label: t("sidebar.home"), icon: Home },
-    { id: "insights", label: t("sidebar.insights"), icon: BarChart3 },
-    { id: "personal-notes", label: t("sidebar.notes"), icon: NotebookPen },
-    ...(policyActionsAllowed
-      ? [{ id: "upload" as const, label: t("sidebar.upload"), icon: Upload }]
-      : []),
-  ];
+  return [{ id: "home", label: t("sidebar.home"), icon: Home }];
 }

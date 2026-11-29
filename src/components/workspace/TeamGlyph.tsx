@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { Users } from "../icons";
-import { TileGlyph } from "../notes/SpaceNameField";
+import { TileGlyph } from "./SpaceNameField";
 
 // What a team's tile shows: its emoji when it has one, else the people glyph the frames draw.
 export function TeamGlyph({

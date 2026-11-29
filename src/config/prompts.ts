@@ -7,8 +7,8 @@ import {
   describeUnavailable,
   type UnavailableCapability,
 } from "./agentCapabilities";
-import { NOTE_TAKER_LABEL } from "../utils/transcriptEvidence";
 import { useSettingsStore } from "../stores/settingsStore";
+const NOTE_TAKER_LABEL = "Me";
 
 export {
   resolvePrompt,

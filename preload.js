@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
 // BYOK API-key bridges, built once instead of hand-listed per key. Sandboxed
 // preloads can't require local modules, so the {base, get, save} tuples are
@@ -150,8 +150,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.invoke("db-save-transcription", text, rawText, options),
   getTranscriptions: (limit, options) =>
     ipcRenderer.invoke("db-get-transcriptions", limit, options),
-  recordAnalyticsEvent: (input) => ipcRenderer.invoke("analytics-record-event", input),
-  getAnalyticsSummary: () => ipcRenderer.invoke("analytics-get-summary"),
   clearTranscriptions: () => ipcRenderer.invoke("db-clear-transcriptions"),
   deleteTranscription: (id) => ipcRenderer.invoke("db-delete-transcription", id),
 
@@ -176,179 +174,26 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("snippets-updated", listener);
   },
 
-  // Note functions
-  saveNote: (
-    title,
-    content,
-    noteType,
-    sourceFile,
-    audioDuration,
-    folderId,
-    spaceId,
-    transcript,
-    writeGuard
-  ) =>
-    ipcRenderer.invoke(
-      "db-save-note",
-      title,
-      content,
-      noteType,
-      sourceFile,
-      audioDuration,
-      folderId,
-      spaceId,
-      transcript,
-      writeGuard
-    ),
-  getNote: (id) => ipcRenderer.invoke("db-get-note", id),
-  getNotes: (noteType, limit, folderId, spaceId, spaceIds) =>
-    ipcRenderer.invoke("db-get-notes", noteType, limit, folderId, spaceId, spaceIds),
-  getSpaceNotes: (spaceId, limit) => ipcRenderer.invoke("db-get-space-notes", spaceId, limit),
-  updateNote: (id, updates, options) => ipcRenderer.invoke("db-update-note", id, updates, options),
-  deleteNote: (id) => ipcRenderer.invoke("db-delete-note", id),
-  exportNote: (noteId, format) => ipcRenderer.invoke("export-note", noteId, format),
-  exportTranscript: (noteId, format, options) =>
-    ipcRenderer.invoke("export-transcript", noteId, format, options),
-  searchNotes: (query, limit, spaceId, folderId, spaceIds) =>
-    ipcRenderer.invoke("db-search-notes", query, limit, spaceId, folderId, spaceIds),
-  updateNoteShareState: (id, state) => ipcRenderer.invoke("db-update-note-share-state", id, state),
-
-  // Folder functions
-  getFolders: (spaceId) => ipcRenderer.invoke("db-get-folders", spaceId),
-  getDeviceNotes: () => ipcRenderer.invoke("db-get-device-notes"),
-  getDeviceNote: (id) => ipcRenderer.invoke("db-get-device-note", id),
-  moveDeviceNotes: (request) => ipcRenderer.invoke("db-move-device-notes", request),
-  getStandInOwnershipCandidates: () => ipcRenderer.invoke("db-get-stand-in-ownership-candidates"),
-  resolveStandInOwnership: (request) =>
-    ipcRenderer.invoke("db-resolve-stand-in-ownership", request),
-  createFolder: (name, spaceId, writeGuard, parentFolderId) =>
-    ipcRenderer.invoke("db-create-folder", name, spaceId, writeGuard, parentFolderId),
-  deleteFolder: (id) => ipcRenderer.invoke("db-delete-folder", id),
-  renameFolder: (id, name) => ipcRenderer.invoke("db-rename-folder", id, name),
-  moveFolderToSpace: (id, spaceId) => ipcRenderer.invoke("db-move-folder-to-space", id, spaceId),
-  setFolderParent: (id, parentFolderId, writeGuard) =>
-    ipcRenderer.invoke("db-set-folder-parent", id, parentFolderId, writeGuard),
-  getFolderNoteCounts: () => ipcRenderer.invoke("db-get-folder-note-counts"),
-
-  // Space functions
-  getSpaces: () => ipcRenderer.invoke("db-get-spaces"),
+  // Account & sync scope functions
   hasOtherAccountRows: () => ipcRenderer.invoke("db-has-other-account-rows"),
   accountChangedSince: (occurredAt) => ipcRenderer.invoke("db-account-changed-since", occurredAt),
   hasUnclaimedLegacyRows: () => ipcRenderer.invoke("db-has-unclaimed-legacy-rows"),
-  getPrivateSpaceId: (workspaceId, authGeneration) =>
-    ipcRenderer.invoke("get-private-space-id", workspaceId, authGeneration),
-  getDefaultPrivateSpaceId: (authGeneration) =>
-    ipcRenderer.invoke("get-default-private-space-id", authGeneration),
   getActiveAccountScope: () => ipcRenderer.invoke("get-active-account-scope"),
-  getNoteWriteGuard: () => ipcRenderer.invoke("get-note-write-guard"),
   getDatabaseAccountScope: () => ipcRenderer.invoke("get-database-account-scope"),
   onDatabaseAccountScopeChanged: registerListener(
     "database-account-scope-changed",
     (callback) => (_event, scope) => callback(scope)
   ),
-  onDeviceNotesChanged: registerListener("device-notes-changed", (callback) => () => callback()),
   onActiveAccountScopeChanged: registerListener(
     "active-account-scope-changed",
     (callback) => (_event, scope) => callback(scope)
   ),
   deleteAccountData: (accountId, expectedAuthGeneration, options) =>
     ipcRenderer.invoke("delete-account-data", accountId, expectedAuthGeneration, options),
-  updateSpace: (id, updates) => ipcRenderer.invoke("db-update-space", id, updates),
-  purgeSpace: (id, options) => ipcRenderer.invoke("db-purge-space", id, options),
-  setSpaceSyncStatus: (id, status) => ipcRenderer.invoke("db-set-space-sync-status", id, status),
-  onSpacePurged: (callback) => {
-    const listener = (_event, payload) => callback?.(payload);
-    ipcRenderer.on("space-purged", listener);
-    return () => ipcRenderer.removeListener("space-purged", listener);
-  },
-  onSpaceSynced: (callback) => {
-    const listener = (_event, space) => callback?.(space);
-    ipcRenderer.on("space-synced", listener);
-    return () => ipcRenderer.removeListener("space-synced", listener);
-  },
-
-  // Note files (markdown mirror) functions
-  noteFilesSetEnabled: (enabled, customPath, options) =>
-    ipcRenderer.invoke("note-files-set-enabled", enabled, customPath, options),
-  noteFilesSetPath: (path) => ipcRenderer.invoke("note-files-set-path", path),
-  noteFilesRebuild: () => ipcRenderer.invoke("note-files-rebuild"),
-  noteFilesSetWorkspaceNames: (workspaces) =>
-    ipcRenderer.invoke("note-files-set-workspace-names", workspaces),
-  noteFilesGetDefaultPath: () => ipcRenderer.invoke("note-files-get-default-path"),
-  noteFilesPickFolder: () => ipcRenderer.invoke("note-files-pick-folder"),
-  dragonImportPickFile: () => ipcRenderer.invoke("dragon-import-pick-file"),
-  showNoteFile: (noteId) => ipcRenderer.invoke("show-note-file", noteId),
-  showFolderInExplorer: (folderId) => ipcRenderer.invoke("show-folder-in-explorer", folderId),
-
-  // Audio file operations
-  selectAudioFile: (options) => ipcRenderer.invoke("select-audio-file", options),
-  getFileSize: (filePath) => ipcRenderer.invoke("get-file-size", filePath),
-  getPathForFile: (file) => {
-    const filePath = webUtils.getPathForFile(file);
-    // Register real dropped-file paths so the main-process audio allowlist accepts them.
-    if (filePath) ipcRenderer.send("approve-audio-path", filePath);
-    return filePath;
-  },
-
-  // URL audio download
-  downloadUrlAudio: (url, downloadId) => ipcRenderer.invoke("download-url-audio", url, downloadId),
-  cancelUrlDownload: (downloadId) => ipcRenderer.invoke("cancel-url-download", downloadId),
-  deleteTempFile: (filePath) => ipcRenderer.invoke("delete-temp-file", filePath),
-  onUrlDownloadProgress: registerListener(
-    "url-download-progress",
-    (callback) => (_event, data) => callback(data)
-  ),
-
-  onNoteAdded: (callback) => {
-    const listener = (_event, note) => callback?.(note);
-    ipcRenderer.on("note-added", listener);
-    return () => ipcRenderer.removeListener("note-added", listener);
-  },
-  onNoteUpdated: (callback) => {
-    const listener = (_event, note) => callback?.(note);
-    ipcRenderer.on("note-updated", listener);
-    return () => ipcRenderer.removeListener("note-updated", listener);
-  },
-  onNoteDeleted: (callback) => {
-    const listener = (_event, data) => callback?.(data);
-    ipcRenderer.on("note-deleted", listener);
-    return () => ipcRenderer.removeListener("note-deleted", listener);
-  },
-  onNoteSynced: (callback) => {
-    const listener = (_event, note) => callback?.(note);
-    ipcRenderer.on("note-synced", listener);
-    return () => ipcRenderer.removeListener("note-synced", listener);
-  },
-  onFolderSynced: (callback) => {
-    const listener = (_event, folder) => callback?.(folder);
-    ipcRenderer.on("folder-synced", listener);
-    return () => ipcRenderer.removeListener("folder-synced", listener);
-  },
-  onFolderDeleted: (callback) => {
-    const listener = (_event, data) => callback?.(data);
-    ipcRenderer.on("folder-deleted", listener);
-    return () => ipcRenderer.removeListener("folder-deleted", listener);
-  },
   onSyncEvent: (callback) => {
     const listener = (_event, data) => callback?.(data);
     ipcRenderer.on("sync-event", listener);
     return () => ipcRenderer.removeListener("sync-event", listener);
-  },
-
-  onActionCreated: (callback) => {
-    const listener = (_event, action) => callback?.(action);
-    ipcRenderer.on("action-created", listener);
-    return () => ipcRenderer.removeListener("action-created", listener);
-  },
-  onActionUpdated: (callback) => {
-    const listener = (_event, action) => callback?.(action);
-    ipcRenderer.on("action-updated", listener);
-    return () => ipcRenderer.removeListener("action-updated", listener);
-  },
-  onActionDeleted: (callback) => {
-    const listener = (_event, data) => callback?.(data);
-    ipcRenderer.on("action-deleted", listener);
-    return () => ipcRenderer.removeListener("action-deleted", listener);
   },
 
   onTranscriptionAdded: (callback) => {
@@ -371,11 +216,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("transcription-updated", listener);
     return () => ipcRenderer.removeListener("transcription-updated", listener);
   },
-  onAnalyticsChanged: (callback) => {
-    const listener = () => callback?.();
-    ipcRenderer.on("analytics-changed", listener);
-    return () => ipcRenderer.removeListener("analytics-changed", listener);
-  },
 
   // BYOK API keys (get/save for every provider in the secretKeys manifest)
   ...secretKeyApi,
@@ -394,28 +234,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
   checkFFmpegAvailability: () => ipcRenderer.invoke("check-ffmpeg-availability"),
   getAudioDiagnostics: () => ipcRenderer.invoke("get-audio-diagnostics"),
 
-  // Speaker name mapping
-  getSpeakerMappings: (noteId) => ipcRenderer.invoke("get-speaker-mappings", noteId),
-  setSpeakerMapping: (noteId, speakerId, displayName, email, profileId) =>
-    ipcRenderer.invoke("set-speaker-mapping", noteId, speakerId, displayName, email, profileId),
-  removeSpeakerMapping: (noteId, speakerId) =>
-    ipcRenderer.invoke("remove-speaker-mapping", noteId, speakerId),
-  getSpeakerProfiles: () => ipcRenderer.invoke("get-speaker-profiles"),
-  attachSpeakerEmail: (profileId, email) =>
-    ipcRenderer.invoke("attach-speaker-email", profileId, email),
-  saveNoteSpeakerEmbeddings: (noteId, embeddings) =>
-    ipcRenderer.invoke("save-note-speaker-embeddings", noteId, embeddings),
-
   // Window control functions
   windowMinimize: () => ipcRenderer.invoke("window-minimize"),
   windowMaximize: () => ipcRenderer.invoke("window-maximize"),
   windowClose: () => ipcRenderer.invoke("window-close"),
   windowIsMaximized: () => ipcRenderer.invoke("window-is-maximized"),
-  snapToMeetingMode: () => ipcRenderer.invoke("snap-to-meeting-mode"),
-  restoreFromMeetingMode: () => ipcRenderer.invoke("restore-from-meeting-mode"),
-  meetingNoteOpenedWithoutRecording: (id) =>
-    ipcRenderer.invoke("meeting-note-opened-without-recording", id),
-  meetingNoteClosed: (id) => ipcRenderer.invoke("meeting-note-closed", id),
   getPlatform: () => process.platform,
 
   // Cleanup function
@@ -596,14 +419,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   onEffectivePolicyChanged: registerListener(
     "effective-policy-changed",
     (callback) => (_event, snapshot) => callback(snapshot)
-  ),
-  getNoteRecordingConfig: () => ipcRenderer.invoke("get-note-recording-config"),
-  cancelUploadTranscription: (requestId) =>
-    ipcRenderer.invoke("cancel-upload-transcription", requestId),
-  transcribeAudioFileByok: (options) => ipcRenderer.invoke("transcribe-audio-file-byok", options),
-  onUploadTranscriptionProgress: registerListener(
-    "upload-transcription-progress",
-    (callback) => (_event, data) => callback(data)
   ),
 
   // Assembly AI Streaming
@@ -926,16 +741,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
   updateAgentMessage: (id, content, metadata) =>
     ipcRenderer.invoke("db-update-agent-message", id, content, metadata),
   getAgentMessages: (conversationId) => ipcRenderer.invoke("db-get-agent-messages", conversationId),
-  getNoteByClientId: (clientNoteId) => ipcRenderer.invoke("db-get-note-by-client-id", clientNoteId),
-  hardDeleteNote: (id, authGeneration, options) =>
-    ipcRenderer.invoke("db-hard-delete-note", id, authGeneration, options),
-  getFolderByClientId: (clientFolderId) =>
-    ipcRenderer.invoke("db-get-folder-by-client-id", clientFolderId),
-  ensureAccountDefaultFolders: (foreignCloudIds, expectedScope) =>
-    ipcRenderer.invoke("db-ensure-account-default-folders", foreignCloudIds, expectedScope),
-  getFolderIdMap: () => ipcRenderer.invoke("db-get-folder-id-map"),
-  hardDeleteFolder: (id, authGeneration, options) =>
-    ipcRenderer.invoke("db-hard-delete-folder", id, authGeneration, options),
   getTranscriptionByClientId: (clientId) =>
     ipcRenderer.invoke("db-get-transcription-by-client-id", clientId),
   hardDeleteTranscription: (id, expectedAuthGeneration) =>
@@ -944,57 +749,4 @@ contextBridge.exposeInMainWorld("electronAPI", {
   // Contacts
   searchContacts: (query) => ipcRenderer.invoke("search-contacts", query),
   upsertContact: (contact) => ipcRenderer.invoke("upsert-contact", contact),
-
-  // Meeting detection
-  syncNotificationPreferences: (prefs) =>
-    ipcRenderer.invoke("sync-notification-preferences", prefs),
-  setMeetingSessionSpeakerConfig: (config) =>
-    ipcRenderer.invoke("meeting-set-session-speaker-config", config),
-  onMeetingNotificationData: registerListener(
-    "meeting-notification-data",
-    (callback) => (_event, data) => callback(data)
-  ),
-  onMeetingAutoEndRequested: registerListener(
-    "meeting-auto-end-requested",
-    (callback) => (_event, data) => callback(data)
-  ),
-  getMeetingNotificationDestination: () =>
-    ipcRenderer.invoke("get-meeting-notification-destination"),
-  selectMeetingNotificationFolder: (folder) =>
-    ipcRenderer.invoke("select-meeting-notification-folder", folder),
-  createMeetingNotificationFolder: (request) =>
-    ipcRenderer.invoke("create-meeting-notification-folder", request),
-  onMeetingNotificationFolderCreated: registerListener(
-    "meeting-notification-folder-created",
-    (callback) => (_event, data) => callback(data)
-  ),
-  setMeetingNotificationSurface: (state) =>
-    ipcRenderer.invoke("set-meeting-notification-surface", state),
-  onMeetingNotificationSurfaceClosed: registerListener(
-    "meeting-notification-surface-closed",
-    (callback) => (_event, data) => callback(data)
-  ),
-  onMeetingNotificationSurfaceResized: registerListener(
-    "meeting-notification-surface-resized",
-    (callback) => (_event, data) => callback(data)
-  ),
-  getMeetingNotificationData: () => ipcRenderer.invoke("get-meeting-notification-data"),
-  meetingNotificationReady: () => ipcRenderer.invoke("meeting-notification-ready"),
-  meetingNotificationRespond: (detectionId, action, options) =>
-    ipcRenderer.invoke("meeting-notification-respond", detectionId, action, options),
-  confirmMeetingNoteNavigation: (navigationId, status) =>
-    ipcRenderer.invoke("confirm-meeting-note-navigation", navigationId, status),
-  joinCalendarMeeting: (eventId, notesOnly) =>
-    ipcRenderer.invoke("join-calendar-meeting", eventId, notesOnly),
-  startManualMeeting: () => ipcRenderer.invoke("start-manual-meeting"),
-  getPendingMeetingNoteNavigation: () => ipcRenderer.invoke("get-pending-meeting-note-navigation"),
-  onMeetingNoteNavigationPending: registerListener(
-    "meeting-note-navigation-pending",
-    (callback) => () => callback()
-  ),
-  getPendingNoteNavigation: () => ipcRenderer.invoke("get-pending-note-navigation"),
-  onNoteNavigationPending: registerListener(
-    "note-navigation-pending",
-    (callback) => () => callback()
-  ),
 });

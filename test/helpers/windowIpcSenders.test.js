@@ -186,43 +186,15 @@ test("retired feature handlers and preload entry points are absent", () => {
     ["check-for-updates", "checkForUpdates"],
     ["db-set-snippets", "setSnippets"],
     ["transcribe-audio-file", "transcribeAudioFile"],
+    ["analytics-record-event", "recordAnalyticsEvent"],
+    ["analytics-get-summary", "getAnalyticsSummary"],
+    ["db-save-note", "saveNote"],
   ]) {
     assert.equal(handlers.has(channel), false, channel);
     assert.equal(method in api, false, method);
   }
-  for (const method of [
-    "getAnalyticsSummary",
-    "recordAnalyticsEvent",
-    "saveNote",
-    "dictationRealtimeStart",
-  ])
+  for (const method of ["dictationRealtimeStart"])
     assert.equal(typeof api[method], "function", method);
-});
-
-test("updating participants on an existing local note needs no retired speaker engine", async () => {
-  const note = { id: 7, participants: '[{"name":"Speaker"}]' };
-  target.databaseManager = { updateNote: () => ({ success: true, note }) };
-  target.notifyVectorChanges = () => {};
-  target._asyncMirrorWrite = () => {};
-  const result = await handlers.get("db-update-note")({}, 7, { participants: note.participants });
-  assert.deepEqual(result, { success: true, note });
-});
-
-test("local Insights writes and reads remain available without cloud analytics", async () => {
-  const summary = { totalWords: 12, totalDictations: 1 };
-  const writes = [];
-  target.databaseManager = {
-    recordAnalyticsEvent: (input) => {
-      writes.push(input);
-      return { success: true };
-    },
-    getAnalyticsSummary: () => summary,
-  };
-  target._ensureAnalyticsHistoryBackfilled = async () => {};
-  const input = { eventId: "local-dictation", wordCount: 12 };
-  assert.deepEqual(await handlers.get("analytics-record-event")({}, input), { success: true });
-  assert.deepEqual(writes, [input]);
-  assert.equal(await handlers.get("analytics-get-summary")(), summary);
 });
 
 test("only the main renderer can change its window's input region", async () => {

@@ -59,15 +59,8 @@ const EXPECTED_SHARED_FIELD_DIRECTIONS = {
   "src/components/CreateWorkspaceDialog.tsx": ["auto"],
   "src/components/CreatorLinkField.tsx": ["ltr"],
   "src/components/EnterpriseProviderConfig.tsx": ["ltr", "ltr", "ltr", "ltr", "ltr", "ltr"],
-  "src/components/LeaderboardSection.tsx": ["ltr"],
-  "src/components/notes/DeleteSpaceDialog.tsx": ["auto"],
-  "src/components/notes/FolderNotesPopover.tsx": ["auto"],
-  // Names, emails and teams typed in one field: a name may be in any script.
-  "src/components/notes/UploadAudioView.tsx": ["auto"],
   "src/components/settings/EnterpriseAudioSettings.tsx": ["ltr"],
   "src/components/settings/EnterpriseCheckoutDialog.tsx": ["inherit"],
-  // Teamspace search: names in any script.
-  "src/components/settings/TeamSpacesPanel.tsx": ["auto"],
   "src/components/settings/WorkspaceDeveloperTab.tsx": ["auto"],
   "src/components/settings/WorkspaceGeneralSection.tsx": ["auto"],
   "src/components/settings/WorkspacePeopleSection.tsx": ["auto"],
@@ -79,34 +72,21 @@ const EXPECTED_SHARED_FIELD_DIRECTIONS = {
 
 const EXPECTED_NATIVE_FIELD_DIRECTIONS = {
   "src/components/CreateTeamDialog.tsx": ["auto"],
-  // A teamspace's description is prose in any script.
-  "src/components/notes/CreateSpaceDialog.tsx": ["auto"],
-  "src/components/notes/SpacePeopleField.tsx": ["auto"],
   "src/components/CommandSearch.tsx": ["auto"],
-  // Folder names and search accept user text in any script.
-  "src/components/MeetingNotificationFolderPicker.tsx": ["auto", "auto"],
   // The agent's typed request: prose in any script.
   "src/components/agent/AgentComposer.tsx": ["auto"],
   "src/components/chat/ChatInput.tsx": ["auto"],
   // An API key, always LTR; a typed answer in any script.
   "src/components/chat/interactions/ApiKeyCard.tsx": ["ltr"],
   "src/components/chat/interactions/QuestionsCard.tsx": ["auto"],
-  "src/components/notes/AddNotesToFolderDialog.tsx": ["auto"],
-  "src/components/notes/MeetingTranscriptChat.tsx": ["ltr", "auto"],
-  "src/components/notes/NoteEventPicker.tsx": ["auto"],
-  "src/components/notes/NoteParticipants.tsx": ["auto"],
-  "src/components/notes/NotesOnboarding.tsx": ["auto", "auto", "auto"],
-  "src/components/notes/SpaceNameField.tsx": ["auto"],
-  // A teamspace's name and description, edited in place in the settings header: prose in any script.
-  "src/components/notes/SpaceSettingsDialog.tsx": ["auto", "auto"],
-  "src/components/notes/SpacesTree.tsx": ["auto", "auto", "auto", "auto"],
-  "src/components/notes/UploadAudioView.tsx": ["ltr", "ltr", "inherit"],
   "src/components/settings/billing/AddSeatsDialog.tsx": ["inherit"],
   "src/components/settings/TeamSettingsDialog.tsx": ["auto"],
   // The workspace icon file picker is hidden.
   "src/components/settings/WorkspaceGeneralSection.tsx": ["inherit"],
   // Email addresses are Latin-script identifiers.
   "src/components/workspace/InvitePeopleView.tsx": ["ltr"],
+  "src/components/workspace/SpaceNameField.tsx": ["auto"],
+  "src/components/workspace/SpacePeopleField.tsx": ["auto"],
   "src/components/ui/EmojiPicker.tsx": ["auto"],
   "src/components/ui/LanguageSelector.tsx": ["auto"],
   // Find and replace terms are user text in any script.
@@ -164,10 +144,6 @@ test("representative prose, identity, secret, and rich-editor surfaces keep thei
     /<Input\s+dir="ltr"\s+\{\.\.\.inputProps\}/
   );
   assert.match(
-    source("src/components/notes/UploadAudioView.tsx"),
-    /<input\s+dir="ltr"\s+type="url"/
-  );
-  assert.match(
     source("src/components/ui/ApiKeyInput.tsx"),
     /<span\s+dir="ltr"[\s\S]*?\{maskKey\(apiKey\)\}/
   );
@@ -178,10 +154,6 @@ test("representative prose, identity, secret, and rich-editor surfaces keep thei
   assert.match(source("src/components/ui/CopyableCommand.tsx"), /<div\s+dir="ltr"/);
   assert.match(source("src/components/ui/HotkeyInput.tsx"), /<div\s+dir="ltr"/);
   assert.match(source("src/components/ErrorBoundary.tsx"), /<pre\s+dir="ltr"/);
-  assert.match(
-    source("src/components/notes/NoteEditor.tsx"),
-    /<div[^>]*ref=\{titleRef\}[^>]*dir="auto"/
-  );
   assert.match(source("src/components/ui/RichTextEditor.tsx"), /dir: "auto"/);
   assert.match(
     source("src/index.css"),

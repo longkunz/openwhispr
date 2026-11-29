@@ -37,8 +37,6 @@ export interface SettingsNavInput {
 // single workspace page before it split into General, People and Developer.
 export const SECTION_ALIASES: Record<string, SettingsSectionType> = {
   transcription: "speechToText",
-  uploadTranscription: "speechToText",
-  noteRecording: "speechToText",
   softwareUpdates: "system",
   privacy: "privacyData",
   permissions: "privacyData",
@@ -46,11 +44,7 @@ export const SECTION_ALIASES: Record<string, SettingsSectionType> = {
   workspace: "workspaceGeneral",
 };
 
-export const LEGACY_SUB_TAB: Record<string, string> = {
-  transcription: "dictation",
-  uploadTranscription: "upload",
-  noteRecording: "noteRecording",
-};
+export const LEGACY_SUB_TAB: Record<string, string> = {};
 
 const WORKSPACE_SECTIONS: ReadonlySet<SettingsSectionType> = new Set([
   "workspaceGeneral",

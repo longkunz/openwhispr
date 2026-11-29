@@ -54,11 +54,10 @@ import {
 import { estimateNoteTokens } from "../../helpers/noteChunking";
 import type { SkillRef, SkillSummary } from "../../types/skills";
 import { getLlmDictionaryWords } from "../../utils/snippets";
-import { noteAttendeesContext, withoutAttendeesFence } from "../../utils/noteAttendees";
-import { FULL_TRANSCRIPT_MAX_TOKENS } from "../../utils/transcriptEvidence";
 import { createToolRegistry } from "../../services/tools";
 import { readActiveWorkspaceId } from "../../stores/workspaceStore";
-import { resolveAssistantNoteScope } from "../../lib/assistantNoteScope";
+const withoutAttendeesFence = (text: string): string => text;
+const FULL_TRANSCRIPT_MAX_TOKENS = { hosted: 12000, selfHosted: 4000 } as const;
 import { executeTool, type ToolRegistry, type ToolResult } from "../../services/tools/ToolRegistry";
 import { createToolExecutionScope, type ToolExecutionScope } from "./toolExecutionScope";
 import type { InteractionToolOptions } from "../../services/tools/interactionTools";
@@ -138,61 +137,19 @@ function completedActionKeys(messages: ReadonlyArray<Message>): string[] {
   );
 }
 
-// Main adds the note's identified speakers and its calendar event's
-// organizer (calendars often leave them out of the attendees), then drops
-// the user (their OpenWhispr address included) and rooms with find_contact's
-// rules; a failed lookup just leaves the block out.
-async function buildNoteAttendeesContext(
-  meeting: NoteAttendeesRequest | undefined
-): Promise<string> {
-  if (!meeting || !window.electronAPI?.connectorNoteAttendees) return "";
-  try {
-    const result = await window.electronAPI.connectorNoteAttendees(meeting);
-    return noteAttendeesContext(result?.attendees ?? []);
-  } catch {
-    return "";
-  }
+async function buildNoteAttendeesContext(): Promise<string> {
+  return "";
 }
 
 // Notes from the turn's scope only (the same spaces its tools read), within the container when
 // the chat has one.
 async function buildRAGContext(
-  userText: string,
-  scopeSpaceIds: number[],
-  scope: ContainerScope | undefined,
-  protectNotes: (notes: ReadonlyArray<Pick<NoteItem, "id" | "space_id">>) => Promise<void>
+  _userText: string,
+  _scopeSpaceIds: number[],
+  _scope: ContainerScope | undefined,
+  _protectNotes: (notes: ReadonlyArray<Pick<NoteItem, "id" | "space_id">>) => Promise<void>
 ): Promise<string> {
-  if (!window.electronAPI?.semanticSearchNotes) return "";
-  try {
-    const results = await window.electronAPI.semanticSearchNotes(
-      userText,
-      RAG_NOTE_LIMIT,
-      scope?.spaceId ?? null,
-      scope?.folderId ?? null,
-      scopeSpaceIds
-    );
-    if (!results || results.length === 0) return "";
-
-    const snippets = await Promise.all(
-      results.map(async (r: { id: number; title: string; score?: number }) => {
-        const note = await window.electronAPI.getNote(r.id);
-        if (!note || !scopeSpaceIds.includes(note.space_id)) return null;
-        await protectNotes([note]);
-        const content = [
-          note.enhanced_content?.slice(0, RAG_NOTE_SNIPPET_LENGTH),
-          note.content?.slice(0, RAG_NOTE_SNIPPET_LENGTH),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-        return JSON.stringify({ id: note.id, title: note.title, content });
-      })
-    );
-
-    return snippets.filter(Boolean).join("\n\n");
-  } catch (error) {
-    if (error instanceof ConversationPrivacyError) throw error;
-    return "";
-  }
+  return "";
 }
 
 export interface OpenNoteContext {
@@ -654,23 +611,8 @@ export function createChatTurnEngine(
       let activeRefs: SkillRef[] = [];
 
       const scope = turnOptions.searchScope;
-      // The spaces this turn may read, for its tools and its library context alike.
-      const noteScope = await resolveAssistantNoteScope();
-      const scopeSpaceIds = noteScope.spaceIds;
-      if (cancelled()) return;
-      const { openNoteSpaceId, sourceNoteId } = turnOptions;
-      if (sourceNoteId != null) {
-        const note = await window.electronAPI.getNote?.(sourceNoteId);
-        if (cancelled()) return;
-        if (note && !scopeSpaceIds.includes(note.space_id)) {
-          throw new Error("This conversation’s source note is outside the active workspace");
-        }
-      }
-      const groundingNote =
-        openNoteSpaceId === undefined ||
-        (openNoteSpaceId !== null && scopeSpaceIds.includes(openNoteSpaceId))
-          ? currentOpenNote
-          : undefined;
+      const scopeSpaceIds: number[] = [];
+      const groundingNote = currentOpenNote;
       const policy = usePolicyStore.getState();
       const calendarConnected = selectCalendarConnected(settings);
       const webSearchEnabled = isWebSearchAllowed(policy);
@@ -704,24 +646,15 @@ export function createChatTurnEngine(
             }
           : undefined;
         connectorsOffered = false;
-        const keepNotesUnchanged = !!options?.keepNotesUnchanged;
         registry = createToolRegistry({
           isSignedIn: settings.isSignedIn,
           cloudBackupEnabled: settings.cloudBackupEnabled,
-          searchScope: scope,
-          scopeSpaceIds,
-          protectNotes,
-          getWriteGuard,
-          privateWorkspaceId: noteScope.privateWorkspaceId,
-          privateCreationAllowed: noteScope.privateCreationAllowed,
-          openNoteId: turnOptions.openNoteId,
           webSearchEnabled,
           productHelpEnabled,
           vocabulary: {
             getSnippets: () => getSettings().snippets,
             setSnippets: (snippets) => useSettingsStore.getState().setSnippets(snippets),
           },
-          keepNotesUnchanged,
           interactions,
         });
       }
@@ -759,26 +692,16 @@ export function createChatTurnEngine(
       carriedSkillNames = new Set<string>();
       if (cancelled()) return;
 
-      if (groundingNote) {
-        const noteId = turnOptions.openNoteId ?? turnOptions.sourceNoteId;
-        if (noteId != null) {
-          const note = await window.electronAPI.getNote(noteId);
-          if (!note) throw new Error("Conversation source note is unavailable");
-          await protectNotes([note]);
-        } else {
-          // A caller providing raw local context without its source cannot prove
-          // it is team content. Demos without a persisted conversation are exempt.
-          await protectNotes([], true);
-        }
+      if (groundingNote || turnOptions.noteContext) {
+        await protectNotes([], true);
       }
-      if (turnOptions.noteContext) await protectNotes([], true);
       if (cancelled()) return;
 
       // A note's chat is about its note: other notes up front would compete with
       // it, and search_notes still reaches them when it doesn't answer.
       const [ragContext, attendeesContext] = await Promise.all([
         groundingNote ? "" : buildRAGContext(userText, scopeSpaceIds, scope, protectNotes),
-        connectorsOffered ? buildNoteAttendeesContext(turnOptions.noteMeeting) : "",
+        connectorsOffered ? buildNoteAttendeesContext() : "",
       ]);
       if (cancelled()) return;
       // A transcript too long for the model is read through get_note, except

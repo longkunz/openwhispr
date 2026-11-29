@@ -874,8 +874,6 @@ test("active control-panel views reroute on their specific policy capability", a
 
   assert.equal(isControlPanelViewAllowed("chat", false, true), false);
   assert.equal(isControlPanelViewAllowed("chat", true, true), true);
-  assert.equal(isControlPanelViewAllowed("upload", true, false), false);
-  assert.equal(isControlPanelViewAllowed("upload", false, true), true);
   assert.equal(isControlPanelViewAllowed("home", false, false), true);
 });
 

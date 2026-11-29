@@ -28,29 +28,8 @@ export function onNotesIndexChange(listener: () => void): () => void {
 }
 
 /** Loads (or reuses, if under maxAgeMs old) the note list. */
-export function loadNotes(maxAgeMs = 15000): Promise<IndexedNote[]> {
-  if (Date.now() - loadedAt < maxAgeMs) return Promise.resolve(notes);
-  if (inflight) return inflight;
-  inflight = (async () => {
-    try {
-      const rows: any[] = await api().getNotes(null, 2000);
-      notes = rows.map((r) => ({
-        id: r.id,
-        title: (r.title || "").trim(),
-        content: r.content || "",
-        enhanced: r.enhanced_content || "",
-        updatedAt: r.updated_at || "",
-      }));
-      loadedAt = Date.now();
-      listeners.forEach((l) => l());
-    } catch {
-      // keep the previous list
-    } finally {
-      inflight = null;
-    }
-    return notes;
-  })();
-  return inflight;
+export function loadNotes(_maxAgeMs = 15000): Promise<IndexedNote[]> {
+  return Promise.resolve(notes);
 }
 
 /** The note a [[title]] points at: exact title match, case-insensitive, newest first. */

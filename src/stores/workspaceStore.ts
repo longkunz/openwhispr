@@ -11,7 +11,6 @@ import {
   withDefaultFirst,
 } from "../lib/workspaceSwitcher";
 import { isControlPanelWindow } from "../utils/windowContext";
-import { clearCachedLeaderboards } from "../lib/insightsCache";
 
 interface WorkspaceState {
   workspaces: Workspace[];
@@ -502,8 +501,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const toRelocate = await confirmedLost([...new Set([...lost, ...orphaned])]);
       if (!current()) return;
       if (toRelocate.length > 0) {
-        // A workspace lost elsewhere takes its leaderboard with it.
-        clearCachedLeaderboards();
         await relocateLostWorkspaces(toRelocate, current);
       }
     })().finally(() => {
@@ -517,8 +514,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   createWorkspace: async (name) => {
     const generation = accountGeneration;
     const workspace = await WorkspacesService.create(name);
-    // A new workspace is a new leaderboard scope.
-    clearCachedLeaderboards();
     if (generation === accountGeneration) {
       set((s) => ({ workspaces: [...s.workspaces, workspace] }));
       // A list request sent before the create would answer without it and drop it again.
@@ -662,46 +657,14 @@ async function confirmedLost(workspaceIds: string[]): Promise<string[]> {
  * failed is gone from it by the next answer. The default's own row never counts.
  */
 async function orphanedPrivateWorkspaces(
-  {
-    listed,
-    accountId,
-    defaultWorkspaceId,
-  }: {
+  _options: {
     listed: Workspace[];
     accountId: string;
     defaultWorkspaceId: string;
   },
-  isCurrent: () => boolean
+  _isCurrent: () => boolean
 ): Promise<string[]> {
-  const api = typeof window !== "undefined" ? window.electronAPI : undefined;
-  if (!api?.getSpaces) return [];
-  // Reading the spaces makes the active workspace's Private when it has none, so main has to
-  // hear which workspace is active first. A refused scope means another account signed in.
-  if (!(await publishWorkspaceScope(isCurrent)) || !isCurrent()) return [];
-  let spaces: SpaceItem[];
-  try {
-    // Bound first, whatever the bridge has sent: a Private that was the default until now (an
-    // Enterprise workspace that stood in) keeps its mark until then, and main never moves one.
-    const bound = await api.bindDefaultPrivateSpace?.(defaultWorkspaceId, accountId);
-    if (!isCurrent() || (bound && !bound.success)) return [];
-    spaces = await api.getSpaces();
-    if (!isCurrent()) return [];
-  } catch (error) {
-    logger.warn(
-      "Failed to read private spaces for lost workspaces",
-      { error: (error as Error).message },
-      "workspaces"
-    );
-    return [];
-  }
-  const orphaned = new Set<string>();
-  for (const space of spaces) {
-    const workspaceId = space.workspace_id;
-    if (space.kind !== "private" || space.account_id !== accountId || !workspaceId) continue;
-    if (workspaceId === defaultWorkspaceId || space.is_default_private) continue;
-    if (!listed.some((w) => w.id === workspaceId)) orphaned.add(workspaceId);
-  }
-  return [...orphaned];
+  return [];
 }
 
 /**
@@ -805,8 +768,6 @@ export function ensureDefaultWorkspace(
           .getState()
           .workspaces.some((w) => w.id === workspace.id && w.is_default === true);
       if (!listed) {
-        // A new default workspace is a new leaderboard scope.
-        clearCachedLeaderboards();
         listRead = true;
         await useWorkspaceStore.getState().refresh({ fresh: true });
       }
@@ -864,12 +825,3 @@ export function handleActiveWorkspaceStorage(event: StorageEvent): void {
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("storage", handleActiveWorkspaceStorage);
 }
-
-// Workspace names come only from here, and the note-file mirror names directories
-// after them, including offline. An emptied list (signing out) forgets nothing.
-useWorkspaceStore.subscribe((state, previous) => {
-  if (state.workspaces === previous.workspaces || state.workspaces.length === 0) return;
-  void window.electronAPI?.noteFilesSetWorkspaceNames?.(
-    state.workspaces.map(({ id, name }) => ({ id, name }))
-  );
-});

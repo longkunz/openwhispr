@@ -32,7 +32,6 @@ import CreateTeamDialog from "../CreateTeamDialog";
 import TeamPaywallDialog from "../workspace/TeamPaywallDialog";
 import { RemoveMembersDialog } from "../workspace/RemoveMembersDialog";
 import { RowCheckbox } from "../ui/RowCheckbox";
-import { useAddToTeamspace } from "../workspace/AddToTeamspaceMenu";
 import { PeopleAddMenu, useAddPeopleToTeam } from "../workspace/PeopleAddMenu";
 import { SelectionBar } from "../workspace/SelectionBar";
 import { STATE_ACTION_BUTTON } from "../workspace/dialogButtons";
@@ -267,13 +266,6 @@ export default function WorkspaceMembersTab({
     setSelection(new Set());
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
-  const teamspace = useAddToTeamspace({
-    workspace,
-    people: selectedMembers,
-    onAdded: clearSelectionAfterAdding,
-    onOpenTeamspace,
-    returnFocusRef: barOpenerRef,
-  });
 
   // Remove acts on what is on screen, so a search or a roster change drops the rows it hides.
   useEffect(() => {
@@ -576,7 +568,6 @@ export default function WorkspaceMembersTab({
             people={selectedMembers}
             onAdded={clearSelectionAfterAdding}
             teamAdd={teamAdd}
-            teamspace={teamspace}
             openerRef={barOpenerRef}
             onCreateTeam={startCreateTeam}
           />
@@ -584,7 +575,6 @@ export default function WorkspaceMembersTab({
       />
 
       {teamAdd.dialog}
-      {teamspace.dialog}
 
       {teamCreation !== "unavailable" && (
         <>

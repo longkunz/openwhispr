@@ -165,25 +165,17 @@ test("rows added signed out are unattributed, and join the account when it syncs
   db.applyDictionaryChanges({ add: ["Ansible"] });
   db.setSnippets([...db.getSnippets(), { trigger: "eta", replacement: "On my way" }]);
   const chat = db.createAgentConversation("signed-out chat");
-  db.recordAnalyticsEvent({
-    eventId: "signed-out-event",
-    wordCount: 3,
-    occurredAt: new Date().toISOString(),
-    localDate: "2026-11-10",
-  });
 
   assert.equal(dictation.transcription.account_id, null);
   assert.equal(row(db, "custom_dictionary", "word = 'Ansible'").account_id, null);
   assert.equal(row(db, "snippets", "trigger = 'eta'").account_id, null);
   assert.equal(row(db, "agent_conversations", `id = ${chat.id}`).account_id, null);
-  assert.equal(row(db, "analytics_events", "event_id = 'signed-out-event'").account_id, null);
   assert.deepEqual(view(db), {
     history: ["A's local dictation", "A's synced dictation", "spoken signed out"],
     dictionary: ["Kubernetes", "Terraform", "Ansible"],
     snippets: ["addr", "sig", "eta"],
     chats: ["A's chat", "signed-out chat"],
   });
-  assert.equal(db.getAnalyticsSummary().totalWords, 3, "Insights shows unattributed counters only");
 
   db.setActiveAccountId(A);
   const pending = db.getPendingDictionary().find((entry) => entry.word === "Ansible");
