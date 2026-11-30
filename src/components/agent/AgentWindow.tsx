@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { cn } from "../lib/utils";
 import { BrandMarkIcon } from "../dictation/BrandMarkIcon";
-import AssistantNoteUndoListener from "../notes/AssistantNoteUndoListener";
 import { mirrorActiveAccountScope } from "../../lib/accountScopeMirror";
 import { subscribeAuthBoundary } from "../../lib/authRequestContext";
 import { usePolicyStore } from "../../stores/policyStore";
@@ -1259,8 +1258,7 @@ export default function AgentWindow() {
           pill("compact")
         )}
       </div>
-      {/* The assistant edits notes from here; its Undo shows once this window has focus. */}
-      <AssistantNoteUndoListener />
+      {/* The assistant surface */}
     </div>
   );
 }

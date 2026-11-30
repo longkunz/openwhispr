@@ -239,8 +239,6 @@ function buildFakeThis() {
     _enterpriseAudioOwner: null,
     _enterpriseAudioScope: null,
     _enterpriseAudioScopeRevision: 0,
-    _uploadCancelRegistry:
-      require("../../src/helpers/uploadCancelRegistry").createUploadCancelRegistry(),
     audioStorageManager: {
       // 7 is a stored WebM recording, 8 one already in WAV, 9 one too large to
       // upload inline.
@@ -319,44 +317,8 @@ test.after(() => {
 
 const invoke = (settings, id = 7) => retryHandler({ sender: {} }, id, settings);
 
-const fsNode = require("node:fs");
-const osNode = require("node:os");
-const pathNode = require("node:path");
-
-const uploadTempFile = pathNode.join(osNode.tmpdir(), "openwhispr-upload-handler-test.webm");
-
-const progressEvents = [];
-const invokeUpload = (payload, bytes = Buffer.from([1, 2, 3, 4])) => {
-  const uploadHandler = handlers.get("transcribe-audio-file-byok");
-  assert.ok(uploadHandler, "transcribe-audio-file-byok must be registered");
-  fsNode.writeFileSync(uploadTempFile, bytes);
-  return uploadHandler(
-    { sender: { send: (channel, data) => progressEvents.push({ channel, data }) } },
-    { filePath: uploadTempFile, ...payload }
-  );
-};
-
-test("upload: a self-hosted Azure endpoint keeps its deployment URL", async () => {
-  fetches.length = 0;
-  const result = await invokeUpload({
-    apiKey: "",
-    baseUrl: "",
-    model: "",
-    provider: "custom",
-    language: "",
-    transcriptionMode: "self-hosted",
-    remoteTranscriptionUrl: "https://myorg.openai.azure.com",
-    remoteTranscriptionModel: "my-deployment",
-  });
-  assert.equal(result.success, true);
-  assert.equal(
-    fetches[0].url,
-    "https://myorg.openai.azure.com/openai/deployments/my-deployment/audio/transcriptions?api-version=2025-03-01-preview"
-  );
-});
-
 // Electron's net.fetch rejects with a plain Error whose message is the Chromium
-// net error and no code; both BYOK handlers must classify it before replying.
+// net error and no code; the handler must classify it before replying.
 async function withFetchRejecting(message, run) {
   const originalFetchResponse = fetchResponse;
   fetchResponse = () => {
@@ -382,7 +344,7 @@ test("retry: a self-hosted timeout names the user's server", async () => {
   assert.equal(result.messageKey, "providerErrors.selfHosted.timeout");
 });
 
-test("self-hosted Custom retries and uploads do not require BYOK permission", async (t) => {
+test("self-hosted Custom retries do not require BYOK permission", async (t) => {
   t.after(async () => {
     policySnapshot = { success: true, managed: false };
     await fakeThis.refreshEffectivePolicy();
@@ -404,14 +366,7 @@ test("self-hosted Custom retries and uploads do not require BYOK permission", as
     8
   );
   assert.equal(retry.success, true);
-  const upload = await invokeUpload({
-    transcriptionMode: "self-hosted",
-    provider: "custom",
-    baseUrl: "https://speech.example.test/v1",
-    model: "speech",
-  });
-  assert.equal(upload.success, true);
-  assert.equal(fetches.length, 2);
+  assert.equal(fetches.length, 1);
 });
 
 const selfHostedRetry = {
@@ -419,14 +374,6 @@ const selfHostedRetry = {
   remoteTranscriptionUrl: "http://127.0.0.1:8178/v1",
   remoteTranscriptionModel: "orukeet-v0.1.0",
   cloudTranscriptionProvider: "custom",
-};
-const selfHostedUpload = {
-  ...selfHostedRetry,
-  provider: "custom",
-  apiKey: "",
-  baseUrl: "",
-  model: "",
-  language: "",
 };
 
 async function withSelfHostedHeaders(value, run) {
@@ -454,66 +401,31 @@ test("self-hosted retry sends dictation's headers and keeps Orukeet authenticati
   assert.equal(new Headers(fetches[0].init.headers).get("x-api-key"), null);
 });
 
-test("a self-hosted upload sends the Upload tab's headers, a voice draft dictation's", async () => {
-  fetches.length = 0;
-  assert.equal((await invokeUpload(selfHostedUpload)).success, true);
-  assert.equal(fetches[0].init.redirect, "error");
-  assert.equal(fetches[0].init.headers["x-api-key"], "upload-key");
-  assert.equal(fetches[0].init.headers.authorization, "Bearer ck-custom");
-  assert.match(fetches[0].init.headers["Content-Type"], /^multipart\/form-data; boundary=/);
-
-  // A renderer's word alone does not make a file a voice draft.
-  fetches.length = 0;
-  assert.equal((await invokeUpload({ ...selfHostedUpload, purpose: "dictation" })).success, true);
-  assert.equal(fetches[0].init.headers["x-api-key"], "upload-key");
-
-  const draft = await handlers.get("save-temp-audio")({}, Buffer.from([1, 2, 3, 4]));
-  try {
-    fetches.length = 0;
-    const result = await handlers.get("transcribe-audio-file-byok")(
-      { sender: { send: () => {} } },
-      { ...selfHostedUpload, filePath: draft.path, purpose: "dictation" }
-    );
-    assert.equal(result.success, true);
-    assert.equal(fetches[0].init.headers["x-api-key"], "dictation-key");
-  } finally {
-    await handlers.get("delete-temp-audio")({}, draft.path);
-  }
-});
-
-test("self-hosted retry and upload without effective custom headers keep redirect follow", async () => {
+test("self-hosted retry without effective custom headers keep redirect follow", async () => {
   await withSelfHostedHeaders(
-    JSON.stringify({ dictation: [{ name: "", value: "" }], upload: [{ name: " ", value: "" }] }),
+    JSON.stringify({ dictation: [{ name: "", value: "" }] }),
     async () => {
       const settings = { ...selfHostedRetry, remoteTranscriptionModel: "whisper-1" };
       fetches.length = 0;
       assert.equal((await invoke(settings)).success, true);
       assert.equal(fetches[0].init.redirect, "follow");
       assert.equal(new Headers(fetches[0].init.headers).has("authorization"), false);
-      fetches.length = 0;
-      assert.equal(
-        (await invokeUpload({ ...selfHostedUpload, remoteTranscriptionModel: "whisper-1" }))
-          .success,
-        true
-      );
-      assert.equal(fetches[0].init.redirect, "follow");
     }
   );
 });
 
-test("a redirect refused for custom headers is named on retry and upload", async () => {
+test("a redirect refused for custom headers is named on retry", async () => {
   const originalFetchResponse = fetchResponse;
   fetchResponse = () => {
     // Electron's net.fetch under redirect: "error".
     throw new Error("Attempted to redirect, but redirect policy was 'error'");
   };
   try {
-    for (const result of [await invoke(selfHostedRetry), await invokeUpload(selfHostedUpload)]) {
-      assert.equal(result.success, false);
-      assert.equal(result.code, "PROVIDER_REDIRECTED");
-      assert.equal(result.messageKey, "providerErrors.selfHosted.redirected");
-      assert.equal(result.settingsTarget, "speechToText");
-    }
+    const result = await invoke(selfHostedRetry);
+    assert.equal(result.success, false);
+    assert.equal(result.code, "PROVIDER_REDIRECTED");
+    assert.equal(result.messageKey, "providerErrors.selfHosted.redirected");
+    assert.equal(result.settingsTarget, "speechToText");
   } finally {
     fetchResponse = originalFetchResponse;
   }

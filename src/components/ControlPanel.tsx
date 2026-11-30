@@ -16,31 +16,13 @@ import {
   updateTranscription as updateInStore,
   clearTranscriptions as clearStore,
 } from "../stores/transcriptionStore";
-import { clearInsightsCache } from "../lib/insightsCache";
 import { getSettings } from "../stores/settingsStore";
-import { usePolicyStore } from "../stores/policyStore";
-import {
-  isAgentAllowed,
-  isControlPanelViewAllowed,
-  isPolicyActionAllowed,
-} from "../stores/policyRules";
-import { useIsMeetingMode, useIsNarrowWindow } from "../stores/meetingRecordingStore";
 import ControlPanelSidebar from "./ControlPanelSidebar";
 import ControlPanelTopBar from "./ControlPanelTopBar";
 import { useControlPanelNavItems, type ControlPanelView } from "./controlPanelNav";
-import NewNoteMenu from "./notes/NewNoteMenu";
 
 import { getCachedPlatform } from "../utils/platform";
 import { isAccessibilitySkipped } from "../utils/permissions";
-import { useCreateNote } from "../hooks/useCreateNote";
-import {
-  setActiveNoteId,
-  setActiveFolderId,
-  navigateToContainer,
-  ensureNoteLoaded,
-  useActiveNoteId,
-  initializeNotes,
-} from "../stores/noteStore";
 import HistoryView from "./HistoryView";
 import { providerErrorToastProps } from "../utils/describeProviderError";
 import { useModalGate } from "../stores/modalGateStore";
@@ -50,9 +32,6 @@ const platform = getCachedPlatform();
 const SIDEBAR_WIDTH_PX = 192;
 
 const SettingsModal = React.lazy(() => import("./SettingsModal"));
-const PersonalNotesView = React.lazy(() => import("./notes/PersonalNotesView"));
-const InsightsView = React.lazy(() => import("./InsightsView"));
-const UploadAudioView = React.lazy(() => import("./notes/UploadAudioView"));
 const CommandSearch = React.lazy(() => import("./CommandSearch"));
 
 interface ControlPanelProps {
@@ -106,29 +85,10 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     hidePeek: hideSidebarPeek,
     leaveToggle: leaveSidebarToggle,
   } = useCollapsibleSidebar();
-  const isMeetingMode = useIsMeetingMode();
-  const isNarrowWindow = useIsNarrowWindow();
-  const activeNoteId = useActiveNoteId();
-  const isSidePanelLayout =
-    isMeetingMode || (isNarrowWindow && activeView === "personal-notes" && activeNoteId != null);
   releaseBlocked.current = isLoading;
   const { hotkey } = useHotkey();
   const { toast } = useToast();
   const isSignedIn = false;
-
-  const agentAllowedByPolicy = usePolicyStore(isAgentAllowed);
-  const { createNote } = useCreateNote();
-  // The note is created before the view switches so Notes mounts with it already open.
-  const handleNewNote = useCallback(async () => {
-    await createNote();
-    setActiveView("personal-notes");
-  }, [createNote]);
-  const policyActionsAllowed = usePolicyStore((state) => isPolicyActionAllowed(state));
-  useEffect(() => {
-    if (!isControlPanelViewAllowed(activeView, agentAllowedByPolicy, policyActionsAllowed)) {
-      setActiveView("home");
-    }
-  }, [activeView, agentAllowedByPolicy, policyActionsAllowed]);
 
   const {
     confirmDialog,
@@ -195,23 +155,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
   }, []);
 
   useEffect(() => {
-    const drain = async () => {
-      const data = await window.electronAPI?.getPendingNoteNavigation?.();
-      if (!data) return;
-      if (data.folderId) {
-        setActiveFolderId(data.folderId);
-        initializeNotes(null, 50, data.folderId);
-      }
-      setActiveNoteId(data.noteId);
-      void ensureNoteLoaded(data.noteId);
-      setActiveView("personal-notes");
-    };
-    drain();
-    const cleanup = window.electronAPI?.onNoteNavigationPending?.(drain);
-    return () => cleanup?.();
-  }, []);
-
-  useEffect(() => {
     // A named section waits in main (it can outrace this listener on a cold
     // start); a bare request (app-menu Cmd+,) keeps an open modal where it is.
     const drain = async (showAnyway: boolean) => {
@@ -243,22 +186,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
     });
     return () => cleanup?.();
   }, [toast, t]);
-  const openNoteInNotes = useCallback(
-    (noteId: number, folderId: number | null, spaceId?: number | null) => {
-      if (folderId != null) setActiveFolderId(folderId);
-      else if (spaceId != null) navigateToContainer(spaceId, null);
-      setActiveNoteId(noteId);
-      void ensureNoteLoaded(noteId);
-      setActiveView("personal-notes");
-    },
-    []
-  );
-  // The side-panel layout is shared by meeting mode and by a note opened in a
-  // narrow window, so leaving it means different things in each case.
-  const handleExitSidePanel = useCallback(() => {
-    if (isMeetingMode) window.electronAPI?.restoreFromMeetingMode?.();
-    else setActiveNoteId(null);
-  }, [isMeetingMode]);
 
   const copyToClipboard = useCallback(
     async (text: string) => {
@@ -323,8 +250,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           const result = await window.electronAPI.clearTranscriptions();
           if (result.success) {
             clearStore();
-            // Insights is unmounted here, and would otherwise paint the cleared totals.
-            clearInsightsCache();
             toast({
               title: t("controlPanel.history.clearAllSuccess"),
               variant: "success",
@@ -435,11 +360,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
           open={showSearch}
           onOpenChange={setShowSearch}
           transcriptions={history}
-          onNoteSelect={openNoteInNotes}
-          onContainerSelect={(spaceId, folderId) => {
-            navigateToContainer(spaceId, folderId);
-            setActiveView("personal-notes");
-          }}
           onTranscriptSelect={() => {
             setActiveView("home");
           }}
@@ -451,15 +371,15 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
       <div className="flex flex-1 overflow-hidden relative">
         <div
           className="shrink-0 transition-[width] duration-300 ease-out"
-          style={{ width: sidebarCollapsed || isSidePanelLayout ? 0 : SIDEBAR_WIDTH_PX }}
+          style={{ width: sidebarCollapsed ? 0 : SIDEBAR_WIDTH_PX }}
         />
         <div
           className={`absolute inset-y-0 start-0 z-30 transition-transform duration-300 ease-out ${
-            !isSidePanelLayout && (!sidebarCollapsed || sidebarPeek)
+            !sidebarCollapsed || sidebarPeek
               ? "translate-x-0"
               : "ltr:-translate-x-full rtl:translate-x-full"
           }${
-            sidebarCollapsed && sidebarPeek && !isSidePanelLayout
+            sidebarCollapsed && sidebarPeek
               ? " shadow-[10px_0_40px_-18px_rgba(0,0,0,0.2)] rtl:shadow-[-10px_0_40px_-18px_rgba(0,0,0,0.2)]"
               : ""
           }`}
@@ -473,8 +393,7 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               setSettingsSection(undefined);
               setShowSettings(true);
             }}
-            // The side-panel layout (a meeting, or a narrow window with a note open) has no room for it.
-            workspaceIntroAllowed={!showSettings && !isSidePanelLayout}
+            workspaceIntroAllowed={!showSettings}
           />
         </div>
         <main className="flex-1 flex flex-col overflow-hidden p-2">
@@ -486,13 +405,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
               onToggleMouseEnter={sidebarCollapsed ? showSidebarPeek : undefined}
               onToggleMouseLeave={sidebarCollapsed ? leaveSidebarToggle : undefined}
               onOpenSearch={() => setShowSearch(true)}
-              isSidePanelLayout={isSidePanelLayout}
-              onExitSidePanel={handleExitSidePanel}
-              actions={
-                <div className="flex items-center gap-2">
-                  <NewNoteMenu onNewNote={handleNewNote} />
-                </div>
-              }
             />
             <div className="scrollbar-hidden flex-1 overflow-y-auto">
               {activeView === "home" && (
@@ -512,41 +424,6 @@ export default function ControlPanel({ initialSettingsSection }: ControlPanelPro
                     setShowSettings(true);
                   }}
                 />
-              )}
-              {activeView === "insights" && (
-                <Suspense fallback={null}>
-                  <InsightsView
-                    onSignIn={() => {
-                      setSettingsSection("general");
-                      setShowSettings(true);
-                    }}
-                  />
-                </Suspense>
-              )}
-              {activeView === "personal-notes" && (
-                <Suspense fallback={null}>
-                  <PersonalNotesView
-                    onOpenSettings={(section) => {
-                      setSettingsSection(section);
-                      setShowSettings(true);
-                    }}
-                  />
-                </Suspense>
-              )}
-              {activeView === "upload" && policyActionsAllowed && (
-                <Suspense fallback={null}>
-                  <UploadAudioView
-                    onNoteCreated={(noteId, folderId) => {
-                      setActiveNoteId(noteId);
-                      if (folderId) setActiveFolderId(folderId);
-                      setActiveView("personal-notes");
-                    }}
-                    onOpenSettings={(section) => {
-                      setSettingsSection(section);
-                      setShowSettings(true);
-                    }}
-                  />
-                </Suspense>
               )}
             </div>
           </div>

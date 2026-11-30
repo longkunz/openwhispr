@@ -1264,31 +1264,6 @@ test("the formatting toolbar's style controls apply Markdown-safe styles", async
   assert.deepEqual(notes.errors, []);
 });
 
-test("typing [[ links a note, saved as [[Title]], and clicking it opens the note", async (t) => {
-  const opened = [];
-  happyWindow.electronAPI = {
-    ...happyWindow.electronAPI,
-    getNotes: async () => [
-      {
-        id: 7,
-        title: "[Team] Weekly sync",
-        content: "",
-        enhanced_content: "",
-        updated_at: "2026-11-04",
-      },
-    ],
-    agentOpenNote: async (id) => opened.push(id),
-  };
-  const notes = await mountNotes(t, "Start");
-  await notes.act(() => notes.editor().commands.setTextSelection(6));
-  await notes.act(() => notes.editor().commands.insertContent(" [[Week"), 120);
-  await notes.act(() => pressKey(notes.editor(), "Enter"), 80);
-  // Brackets in the title are dropped from the link, which still resolves.
-  assert.match(notes.saved(), /Start \[\[Team Weekly sync\]\]/);
-  await notes.act(() => happyWindow.document.querySelector(".note-link").click(), 60);
-  assert.deepEqual(opened, [7]);
-});
-
 test("Enter after a closed [[ in the text is a new line, not a note link", async (t) => {
   happyWindow.electronAPI = { ...happyWindow.electronAPI, getNotes: async () => [] };
   const notes = await mountNotes(t, "matrix [[1, 2], [3, 4]] in numpy");

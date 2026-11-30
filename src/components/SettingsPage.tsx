@@ -17,8 +17,6 @@ import {
   BookOpen,
   Copy,
   Info,
-  FileAudio,
-  Upload,
 } from "./icons";
 import MicPermissionWarning from "./ui/MicPermissionWarning";
 import MicrophoneSettings from "./ui/MicrophoneSettings";
@@ -38,16 +36,13 @@ import {
 import { Alert, AlertTitle, AlertDescription } from "./ui/alert";
 import { useSettings } from "../hooks/useSettings";
 import { useDialogs } from "../hooks/useDialogs";
-import { clearInsightsCache } from "../lib/insightsCache";
 import { usePermissions } from "../hooks/usePermissions";
 import { useSystemAudioPermission } from "../hooks/useSystemAudioPermission";
 import { useClipboard } from "../hooks/useClipboard";
 
-import { ProviderTabs } from "./ui/ProviderTabs";
 import { HotkeyListInput } from "./ui/HotkeyListInput";
 import { useHotkeyRegistration } from "../hooks/useHotkeyRegistration";
 import { useHotkeyModeInfo } from "../hooks/useHotkeyModeInfo";
-import { useLocalStorage } from "../hooks/useLocalStorage";
 import { validateHotkeyForSlot } from "../utils/hotkeyValidation";
 import { getCachedPlatform } from "../utils/platform";
 import { formatHotkeyLabel } from "../utils/hotkeys";
@@ -59,8 +54,6 @@ import { ActivationModeSelector } from "./ui/ActivationModeSelector";
 import LinuxPttSetupInfo from "./ui/LinuxPttSetupInfo";
 import { Toggle } from "./ui/toggle";
 import DeveloperSection from "./DeveloperSection";
-import { MeetingTranscriptionPanel } from "./settings/MeetingSettings";
-import { UploadTranscriptionPanel } from "./settings/UploadSettings";
 import LanguageSelector from "./ui/LanguageSelector";
 import { useToast } from "./ui/useToast";
 import { useTheme } from "../hooks/useTheme";
@@ -84,11 +77,7 @@ export type { SettingsSectionType };
 
 interface SettingsPageProps {
   activeSection?: SettingsSectionType;
-  onNavigateToSection?: (section: SettingsSectionType, subTab?: string) => void;
-  /** When a legacy section ID was used (e.g. `meetings`), land on the matching sub-tab. */
-  initialSubTab?: string;
-  /** Takes the user to a teamspace in Notes (owned by the control panel, which closes Settings). */
-  onOpenTeamspace?: (localSpaceId: number) => void;
+  onNavigateToSection?: (section: SettingsSectionType) => void;
   /** Which plan Plans & Billing shows; owned by the modal so a link can name it. */
   billingRequest?: PlansBillingRequest;
   onBillingRequestChange?: (request: PlansBillingRequest) => void;
@@ -262,72 +251,9 @@ export function TranscriptionSection({
   );
 }
 
-type SpeechTab = "dictation" | "noteRecording" | "upload";
-
-const SPEECH_TABS: SpeechTab[] = ["dictation", "noteRecording", "upload"];
-
-function useSubTab<T extends string>(storageKey: string, options: readonly T[], initial?: T) {
-  const [tab, setTab] = useLocalStorage<T>(storageKey, initial ?? options[0]);
-  useEffect(() => {
-    if (initial && initial !== tab) setTab(initial);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial]);
-  const safeTab = options.includes(tab) ? tab : options[0];
-  return [safeTab, setTab] as const;
-}
-
-function SpeechToTextTabs({
-  initialTab,
-  renderDictation,
-  renderNoteRecording,
-  renderUpload,
-}: {
-  initialTab?: SpeechTab;
-  renderDictation: () => React.ReactNode;
-  renderNoteRecording: () => React.ReactNode;
-  renderUpload: () => React.ReactNode;
-}) {
-  const { t } = useTranslation();
-  const [tab, setTab] = useSubTab<SpeechTab>("settings.speechToTextTab", SPEECH_TABS, initialTab);
-
-  const subTabs = [
-    { id: "dictation", name: t("settingsPage.speechToText.tabs.dictation") },
-    { id: "noteRecording", name: t("settingsPage.speechToText.tabs.noteRecording") },
-    { id: "upload", name: t("settingsPage.speechToText.tabs.upload") },
-  ];
-
-  return (
-    <div className="space-y-4">
-      <SectionHeader
-        title={t("settingsPage.speechToText.title")}
-        description={t("settingsPage.speechToText.description")}
-      />
-      <ProviderTabs
-        providers={subTabs}
-        selectedId={tab}
-        onSelect={(id) => setTab(id as SpeechTab)}
-        renderIcon={(id) =>
-          id === "dictation" ? (
-            <Mic className="w-3.5 h-3.5" />
-          ) : id === "upload" ? (
-            <Upload className="w-3.5 h-3.5" />
-          ) : (
-            <FileAudio className="w-3.5 h-3.5" />
-          )
-        }
-      />
-      <TabPanel active={tab === "dictation"}>{renderDictation()}</TabPanel>
-      <TabPanel active={tab === "noteRecording"}>{renderNoteRecording()}</TabPanel>
-      <TabPanel active={tab === "upload"}>{renderUpload()}</TabPanel>
-    </div>
-  );
-}
-
 export default function SettingsPage({
   activeSection = "general",
   onNavigateToSection,
-  initialSubTab,
-  onOpenTeamspace,
   billingRequest = PERSONAL_BILLING_REQUEST,
   onBillingRequestChange,
 }: SettingsPageProps) {
@@ -414,7 +340,6 @@ export default function SettingsPage({
     setPanelStartPosition,
     cloudBackupEnabled,
     setCloudBackupEnabled,
-    insightsSyncEnabled,
     telemetryEnabled,
     setTelemetryEnabled,
     audioRetentionDays,
@@ -426,16 +351,8 @@ export default function SettingsPage({
     saveDiscardedTranscriptions,
     setSaveDiscardedTranscriptions,
     customDictionary,
-    noteFilesEnabled,
-    setNoteFilesEnabled,
-    noteFilesPath,
-    setNoteFilesPath,
     dictationSileroEnabled,
     setDictationSileroEnabled,
-    noteRecordingSileroEnabled,
-    setNoteRecordingSileroEnabled,
-    meetingSileroEnabled,
-    setMeetingSileroEnabled,
     whisperVadThreshold,
     setWhisperVadThreshold,
     whisperVadMinSpeechDurationMs,
@@ -615,47 +532,6 @@ export default function SettingsPage({
       setAutoStartLoading(false);
     }
   };
-
-  const [noteFilesDefaultPath, setNoteFilesDefaultPath] = useState("");
-  const [noteFilesRebuilding, setNoteFilesRebuilding] = useState(false);
-
-  useEffect(() => {
-    if (!noteFilesEnabled) return;
-    window.electronAPI?.noteFilesGetDefaultPath?.().then((p) => {
-      if (p) setNoteFilesDefaultPath(p);
-    });
-  }, [noteFilesEnabled]);
-
-  const handleNoteFilesToggle = useCallback(
-    async (enabled: boolean) => {
-      setNoteFilesEnabled(enabled);
-      await window.electronAPI?.noteFilesSetEnabled?.(enabled, noteFilesPath || undefined);
-    },
-    [setNoteFilesEnabled, noteFilesPath]
-  );
-
-  const handleNoteFilesChangePath = useCallback(async () => {
-    const result = await window.electronAPI?.noteFilesPickFolder?.();
-    if (result?.canceled || !result?.path) return;
-    setNoteFilesPath(result.path);
-    await window.electronAPI?.noteFilesSetPath?.(result.path);
-  }, [setNoteFilesPath]);
-
-  const handleNoteFilesRebuild = useCallback(async () => {
-    setNoteFilesRebuilding(true);
-    try {
-      const result = await window.electronAPI?.noteFilesRebuild?.();
-      if (result && !result.success) {
-        toast({
-          title: t("settings.noteFiles.rebuildError.title"),
-          description: result.error || t("settings.noteFiles.rebuildError.description"),
-          variant: "destructive",
-        });
-      }
-    } finally {
-      setNoteFilesRebuilding(false);
-    }
-  }, [toast, t]);
 
   useEffect(() => {
     const loadEffectiveDefaultHotkey = async () => {
@@ -901,64 +777,6 @@ export default function SettingsPage({
                     />
                   </SettingsRow>
                 </SettingsPanelRow>
-              </SettingsPanel>
-            </div>
-
-            {/* Save Notes as Files */}
-            <div>
-              <SectionHeader title={t("settings.noteFiles.title")} />
-              <SettingsPanel>
-                <SettingsPanelRow>
-                  <SettingsRow
-                    label={t("settings.noteFiles.title")}
-                    description={t("settings.noteFiles.description")}
-                  >
-                    <Toggle checked={noteFilesEnabled} onChange={handleNoteFilesToggle} />
-                  </SettingsRow>
-                </SettingsPanelRow>
-                {noteFilesEnabled && (
-                  <>
-                    <SettingsPanelRow>
-                      <SettingsRow
-                        label={t("settings.noteFiles.path")}
-                        description={
-                          <span dir="ltr" className="block break-all">
-                            {noteFilesPath || noteFilesDefaultPath || "..."}
-                          </span>
-                        }
-                      >
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          onClick={handleNoteFilesChangePath}
-                        >
-                          {t("settings.noteFiles.changePath")}
-                        </Button>
-                      </SettingsRow>
-                    </SettingsPanelRow>
-                    <SettingsPanelRow>
-                      <SettingsRow
-                        label={t("settings.noteFiles.rebuild")}
-                        description={t("settings.noteFiles.rebuildDescription")}
-                      >
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          disabled={noteFilesRebuilding}
-                          onClick={handleNoteFilesRebuild}
-                        >
-                          {noteFilesRebuilding ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            t("settings.noteFiles.rebuild")
-                          )}
-                        </Button>
-                      </SettingsRow>
-                    </SettingsPanelRow>
-                  </>
-                )}
               </SettingsPanel>
             </div>
 
@@ -1791,9 +1609,6 @@ EOF`,
                       disabled={!effectiveDataRetentionEnabled}
                       onChange={(e) => {
                         setTranscriptRetentionDays(parseInt(e.target.value, 10));
-                        // A shorter period may remove counters, and Insights would otherwise
-                        // open on the kept totals that still count them.
-                        clearInsightsCache();
                       }}
                       className={RETENTION_SELECT_CLASS}
                     >
@@ -2045,58 +1860,45 @@ EOF`,
       {/* Mounted on first visit and kept alive so model-download progress and IPC listeners survive section switches. */}
       {hasMountedSpeechToText && (
         <TabPanel active={activeSection === "speechToText"}>
-          <SpeechToTextTabs
-            initialTab={
-              activeSection === "speechToText"
-                ? (initialSubTab as SpeechTab | undefined)
-                : undefined
-            }
-            renderDictation={() => (
-              <div className="space-y-6">
-                <TranscriptionSection
-                  isSignedIn={isSignedIn ?? false}
-                  cloudTranscriptionMode={cloudTranscriptionMode}
-                  setCloudTranscriptionMode={setCloudTranscriptionMode}
-                  useLocalWhisper={useLocalWhisper}
-                  setUseLocalWhisper={setUseLocalWhisper}
-                  updateTranscriptionSettings={updateTranscriptionSettings}
-                  cloudTranscriptionProvider={cloudTranscriptionProvider}
-                  setCloudTranscriptionProvider={setCloudTranscriptionProvider}
-                  cloudTranscriptionModel={cloudTranscriptionModel}
-                  setCloudTranscriptionModel={setCloudTranscriptionModel}
-                  localTranscriptionProvider={localTranscriptionProvider}
-                  setLocalTranscriptionProvider={setLocalTranscriptionProvider}
-                  whisperModel={whisperModel}
-                  setWhisperModel={setWhisperModel}
-                  parakeetModel={parakeetModel}
-                  setParakeetModel={setParakeetModel}
-                  cohereModel={cohereModel}
-                  setCohereModel={setCohereModel}
-                  cloudTranscriptionBaseUrl={cloudTranscriptionBaseUrl}
-                  setCloudTranscriptionBaseUrl={setCloudTranscriptionBaseUrl}
-                  transcriptionMode={transcriptionMode}
-                  setTranscriptionMode={setTranscriptionMode}
-                  remoteTranscriptionUrl={remoteTranscriptionUrl}
-                  setRemoteTranscriptionUrl={setRemoteTranscriptionUrl}
-                  remoteTranscriptionModel={remoteTranscriptionModel}
-                  setRemoteTranscriptionModel={setRemoteTranscriptionModel}
-                  showTranscriptionPreview={showTranscriptionPreview}
-                  setShowTranscriptionPreview={setShowTranscriptionPreview}
-                  toast={toast}
-                />
-              </div>
-            )}
-            renderNoteRecording={() => (
-              <div className="space-y-6">
-                <MeetingTranscriptionPanel />
-              </div>
-            )}
-            renderUpload={() => (
-              <div className="space-y-6">
-                <UploadTranscriptionPanel />
-              </div>
-            )}
-          />
+          <div className="space-y-4">
+            <SectionHeader
+              title={t("settingsPage.speechToText.title")}
+              description={t("settingsPage.speechToText.description")}
+            />
+            <div className="space-y-6">
+              <TranscriptionSection
+                isSignedIn={isSignedIn ?? false}
+                cloudTranscriptionMode={cloudTranscriptionMode}
+                setCloudTranscriptionMode={setCloudTranscriptionMode}
+                useLocalWhisper={useLocalWhisper}
+                setUseLocalWhisper={setUseLocalWhisper}
+                updateTranscriptionSettings={updateTranscriptionSettings}
+                cloudTranscriptionProvider={cloudTranscriptionProvider}
+                setCloudTranscriptionProvider={setCloudTranscriptionProvider}
+                cloudTranscriptionModel={cloudTranscriptionModel}
+                setCloudTranscriptionModel={setCloudTranscriptionModel}
+                localTranscriptionProvider={localTranscriptionProvider}
+                setLocalTranscriptionProvider={setLocalTranscriptionProvider}
+                whisperModel={whisperModel}
+                setWhisperModel={setWhisperModel}
+                parakeetModel={parakeetModel}
+                setParakeetModel={setParakeetModel}
+                cohereModel={cohereModel}
+                setCohereModel={setCohereModel}
+                cloudTranscriptionBaseUrl={cloudTranscriptionBaseUrl}
+                setCloudTranscriptionBaseUrl={setCloudTranscriptionBaseUrl}
+                transcriptionMode={transcriptionMode}
+                setTranscriptionMode={setTranscriptionMode}
+                remoteTranscriptionUrl={remoteTranscriptionUrl}
+                setRemoteTranscriptionUrl={setRemoteTranscriptionUrl}
+                remoteTranscriptionModel={remoteTranscriptionModel}
+                setRemoteTranscriptionModel={setRemoteTranscriptionModel}
+                showTranscriptionPreview={showTranscriptionPreview}
+                setShowTranscriptionPreview={setShowTranscriptionPreview}
+                toast={toast}
+              />
+            </div>
+          </div>
         </TabPanel>
       )}
       {renderSectionContent()}

@@ -21,9 +21,9 @@ interface ControlPanelTopBarProps {
   onToggleMouseEnter?: () => void;
   onToggleMouseLeave?: () => void;
   onOpenSearch: () => void;
-  /** Meeting mode or a narrow window with an open note: sidebar hidden, back button shown. */
-  isSidePanelLayout: boolean;
-  onExitSidePanel: () => void;
+  /** Meeting mode: sidebar hidden, back button shown. */
+  isSidePanelLayout?: boolean;
+  onExitSidePanel?: () => void;
   /** Global actions, right of the search bar; hidden with it in the side-panel layout. */
   actions?: React.ReactNode;
 }
@@ -35,7 +35,7 @@ export default function ControlPanelTopBar({
   onToggleMouseEnter,
   onToggleMouseLeave,
   onOpenSearch,
-  isSidePanelLayout,
+  isSidePanelLayout = false,
   onExitSidePanel,
   actions,
 }: ControlPanelTopBarProps) {

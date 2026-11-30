@@ -25,7 +25,6 @@ import {
 import { useToast } from "../ui/useToast";
 import { MENU_ICON, MENU_PANEL, MENU_ROW, MENU_ROWS, MENU_SUBMENU_TRIGGER } from "./menuTokens";
 import { AddToTeamList, dialogBoundaryOf, teamCoverage } from "./AddToTeamList";
-import type { AddToTeamspace } from "./AddToTeamspaceMenu";
 import { WorkspaceActionDialog } from "./WorkspaceActionDialog";
 import { RAISED_PILL, SPLIT_PILL, SPLIT_PILL_CHEVRON, SPLIT_PILL_LABEL } from "./dialogButtons";
 import { cn } from "../lib/utils";
@@ -307,7 +306,6 @@ interface PeopleAddMenuProps {
    * refresh empties the selection and a dialog inside it would go with it.
    */
   teamAdd: PeopleTeamAdd;
-  teamspace: AddToTeamspace;
   /** Whichever button opened a menu, which the teamspace controller hands focus back to. */
   openerRef: RefObject<HTMLElement | null>;
   /** Create team with selected, which opens the form or the paywall; the page decides which. */
@@ -316,14 +314,13 @@ interface PeopleAddMenuProps {
 
 /**
  * The selection bar's split button, one pill like People's Add. The label opens the team list; the
- * chevron opens the menu with Add to team ▸, Add to teamspace ▸ and Create team with selected.
+ * chevron opens the menu with Add to team ▸ and Create team with selected.
  */
 export function PeopleAddMenu({
   workspace,
   people,
   onAdded,
   teamAdd,
-  teamspace,
   openerRef,
   onCreateTeam,
 }: PeopleAddMenuProps): ReactElement {
@@ -370,7 +367,6 @@ export function PeopleAddMenu({
           openerRef.current = chevronRef.current;
           setBoundary(dialogBoundaryOf(chevronRef.current));
           teamAdd.menuOpened();
-          teamspace.menuOpened();
         }}
       >
         <DropdownMenuTrigger asChild>
@@ -404,7 +400,6 @@ export function PeopleAddMenu({
               </DropdownMenuSubContent>
             </DropdownMenuPortal>
           </DropdownMenuSub>
-          {teamspace.submenu}
           {teamCreationFor(workspace) !== "unavailable" ? (
             <>
               <DropdownMenuSeparator className="mx-0 my-0" />

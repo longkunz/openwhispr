@@ -28,7 +28,7 @@ function flushImmediates() {
 function makeRequest(body) {
   const request = new EventEmitter();
   request.method = "POST";
-  request.url = "/v1/notes/create";
+  request.url = "/v1/dictionary/update";
   request.headers = { authorization: "Bearer test-token" };
   request.socket = { remoteAddress: "127.0.0.1" };
   request.destroyed = false;
@@ -62,18 +62,17 @@ test("CLI request body limit counts UTF-8 bytes, not JavaScript characters", asy
   let saveCalls = 0;
   const bridge = new CliBridge({
     databaseManager: {
-      saveNote() {
+      applyDictionaryChanges() {
         saveCalls += 1;
-        return { success: true, note: { id: 1 } };
+        return { added: 0, removed: 0 };
       },
+      getDictionary: () => [],
     },
-    notifyVectorChanges() {},
-    _asyncMirrorWrite() {},
   });
   bridge.token = "test-token";
   bridge.port = 8200;
 
-  const body = JSON.stringify({ content: "😀".repeat(300_000) });
+  const body = JSON.stringify({ add: ["😀".repeat(300_000)] });
   assert.ok(body.length < 1 * 1024 * 1024);
   assert.ok(Buffer.byteLength(body, "utf8") > 1 * 1024 * 1024);
 
@@ -90,50 +89,48 @@ test("CLI request body limit counts UTF-8 bytes, not JavaScript characters", asy
 });
 
 test("multibyte content split across request chunks is preserved", async () => {
-  let savedContent = null;
+  let savedWord = null;
   const bridge = new CliBridge({
     databaseManager: {
-      saveNote(_title, content) {
-        savedContent = content;
-        return { success: true, note: { id: 1 } };
+      applyDictionaryChanges({ add }) {
+        savedWord = add[0];
+        return { added: 1, removed: 0 };
       },
+      getDictionary: () => [savedWord],
     },
-    notifyVectorChanges() {},
-    _asyncMirrorWrite() {},
   });
   bridge.token = "test-token";
   bridge.port = 8200;
 
-  const content = "日本語のノート";
-  const body = Buffer.from(JSON.stringify({ content }));
-  const splitAt = Buffer.byteLength('{"content":"') + 1;
+  const word = "日本語のノート";
+  const body = Buffer.from(JSON.stringify({ add: [word] }));
+  const splitAt = Buffer.byteLength('{"add":["') + 1;
   const request = makeRequest([body.subarray(0, splitAt), body.subarray(splitAt)]);
   const response = makeResponse();
   await bridge._handleRequest(request, response);
   await flushImmediates();
 
-  assert.equal(response.statusCode, 201);
-  assert.equal(savedContent, content);
-  assert.equal(broadcasts.at(-1)?.channel, "note-added");
+  assert.equal(response.statusCode, 200);
+  assert.equal(savedWord, word);
+  assert.equal(broadcasts.at(-1)?.channel, "dictionary-updated");
 });
 
 test("a JSON body exactly at the byte limit is accepted", async () => {
   let saveCalls = 0;
   const bridge = new CliBridge({
     databaseManager: {
-      saveNote() {
+      applyDictionaryChanges() {
         saveCalls += 1;
-        return { success: true, note: { id: 1 } };
+        return { added: 1, removed: 0 };
       },
+      getDictionary: () => [],
     },
-    notifyVectorChanges() {},
-    _asyncMirrorWrite() {},
   });
   bridge.token = "test-token";
   bridge.port = 8200;
 
-  const wrapperBytes = Buffer.byteLength('{"content":""}');
-  const body = JSON.stringify({ content: "a".repeat(1 * 1024 * 1024 - wrapperBytes) });
+  const wrapperBytes = Buffer.byteLength('{"add":[""]}');
+  const body = JSON.stringify({ add: ["a".repeat(1 * 1024 * 1024 - wrapperBytes)] });
   assert.equal(Buffer.byteLength(body, "utf8"), 1 * 1024 * 1024);
 
   const request = makeRequest(body);
@@ -141,6 +138,6 @@ test("a JSON body exactly at the byte limit is accepted", async () => {
   await bridge._handleRequest(request, response);
   await flushImmediates();
 
-  assert.equal(response.statusCode, 201);
+  assert.equal(response.statusCode, 200);
   assert.equal(saveCalls, 1);
 });

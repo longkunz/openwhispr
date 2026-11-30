@@ -11,7 +11,6 @@ const {
   prepareProviderUpload,
 } = require("../../src/helpers/providerUploadAudio");
 const { convertToWav, getFFmpegPath } = require("../../src/helpers/ffmpegUtils");
-const { UPLOAD_AUDIO_EXTENSIONS } = require("../../src/constants/uploadAudioFormats.json");
 
 // CI installs with --ignore-scripts, so ffmpeg-static's binary may be absent;
 // getFFmpegPath falls back to a system ffmpeg when one is on PATH.
@@ -47,7 +46,6 @@ const ENCODERS = {
   snd: ["-c:a", "pcm_s16be", "-f", "au"],
   wv: ["-c:a", "wavpack", "-f", "wv"],
 };
-const UNFIXTURABLE = ["amr", "ape"];
 
 function makeTempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ow-provider-upload-test-"));
@@ -83,17 +81,6 @@ async function decodedSeconds(mp3Path, dir) {
   await convertToWav(mp3Path, wavPath, { sampleRate: 16000, channels: 1 });
   return (fs.statSync(wavPath).size - 44) / PCM16_MONO_16K_BYTES_PER_SECOND;
 }
-
-test("the fixture matrix covers every picker extension the providers do not take natively", () => {
-  const transcoded = UPLOAD_AUDIO_EXTENSIONS.filter((ext) => !(ext in AUDIO_MIME_TYPES));
-  assert.deepEqual(
-    transcoded.filter((ext) => !(ext in ENCODERS)),
-    UNFIXTURABLE
-  );
-  for (const ext of Object.keys(AUDIO_MIME_TYPES)) {
-    assert.ok(UPLOAD_AUDIO_EXTENSIONS.includes(ext), `${ext} must stay pickable`);
-  }
-});
 
 test("provider-native containers upload as-is with their real content type", async (t) => {
   const dir = makeTempDir(t);

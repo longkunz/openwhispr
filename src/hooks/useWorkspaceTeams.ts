@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { heldCloudSpaceIds, subscribeHeldSpaces } from "../lib/heldSpaceDeletes";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { withoutHeldTeams } from "../lib/heldTeamDeletes";
 import { useHeldTeamIds } from "./useHeldTeamIds";
 import { TeamsService } from "../services/TeamsService";
@@ -98,17 +97,8 @@ export function useWorkspaceTeams(
   // A slot left over from another workspace is invisible until its own load lands.
   const own = slot && slot.workspaceId === workspaceId ? slot : null;
   const held = useHeldTeamIds();
-  const heldSpaces = useSyncExternalStore(subscribeHeldSpaces, heldCloudSpaceIds);
   const listed = own?.teams ?? NO_TEAMS;
-  const teams = useMemo(
-    () =>
-      withoutHeldTeams(listed, held).map((team) =>
-        team.spaces?.some((space) => heldSpaces.has(space.id))
-          ? { ...team, spaces: team.spaces.filter((space) => !heldSpaces.has(space.id)) }
-          : team
-      ),
-    [listed, held, heldSpaces]
-  );
+  const teams = useMemo(() => withoutHeldTeams(listed, held), [listed, held]);
   let status: WorkspaceTeamsState["status"];
   if (!enabled || !workspaceId) status = "idle";
   else if (own?.teams) status = "ready";

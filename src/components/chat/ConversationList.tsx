@@ -9,7 +9,6 @@ import ConversationItem, { type ConversationPreview } from "./ConversationItem";
 import ConversationDateGroup from "./ConversationDateGroup";
 import EmptyConversationList from "./EmptyConversationList";
 import type { ConversationPreview as ConversationRow } from "../../types/electron";
-import { isConversationInScope, resolveAssistantScopeSpaceIds } from "../../lib/assistantNoteScope";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 type FlatItem =
@@ -96,13 +95,12 @@ export default function ConversationList({
       generation === useChatTurnStore.getState().accountGeneration;
     setLoadError(false);
     try {
-      const scopeSpaceIds = await resolveAssistantScopeSpaceIds();
       const [active, archived] = await Promise.all([
-        window.electronAPI?.getAgentConversationsWithPreview?.(200, 0, false, scopeSpaceIds),
-        window.electronAPI?.getAgentConversationsWithPreview?.(200, 0, true, scopeSpaceIds),
+        window.electronAPI?.getAgentConversationsWithPreview?.(200, 0, false),
+        window.electronAPI?.getAgentConversationsWithPreview?.(200, 0, true),
       ]);
       if (!current()) return;
-      const inScope = (c: ConversationRow) => isConversationInScope(c, scopeSpaceIds);
+      const inScope = () => true;
       const toPreview = (c: ConversationRow) => ({
         id: c.id,
         title: c.title || "Untitled",
@@ -166,11 +164,6 @@ export default function ConversationList({
   useEffect(() => {
     const refresh = () => void loadConversations();
     const disposers = [
-      window.electronAPI?.onNoteUpdated?.(refresh),
-      window.electronAPI?.onNoteSynced?.(refresh),
-      window.electronAPI?.onNoteDeleted?.(refresh),
-      window.electronAPI?.onSpacePurged?.(refresh),
-      window.electronAPI?.onFolderDeleted?.(refresh),
       // The rows main returns follow its account scope, which can be set with no
       // account generation change: the first scope of a launch that restored none.
       window.electronAPI?.onActiveAccountScopeChanged?.(refresh),

@@ -317,7 +317,6 @@ function initializeCoreManagers() {
     binding: accountScopeBinding.read(),
   });
   if (bootAccountId) databaseManager.setActiveAccountId(bootAccountId, { atLaunch: true });
-  databaseManager.ensureAccountDefaultFolders();
   clipboardManager = new ClipboardManager();
   managedDevicePolicy = createManagedDevicePolicy();
   const managedMeetingPolicy = createManagedMeetingPolicy({
@@ -1232,14 +1231,12 @@ if (gotSingleInstanceLock) {
         new Promise((resolve) => setTimeout(resolve, 1500)),
       ]),
     ]).finally(() => {
-      ipcHandlers?._noteFilesSync?.flushSync();
       app.exit(0);
     });
   });
 }
 
 function performSyncTeardown() {
-  ipcHandlers?._noteFilesSync?.flushSync();
   disposeRegistryIpc?.();
   disposeRegistryIpc = null;
   if (cliBridge) {

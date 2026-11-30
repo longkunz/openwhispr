@@ -1,6 +1,6 @@
 import type { OpenNoteContext } from "./useChatStreaming";
 import { estimateNoteTokens } from "../../helpers/noteChunking";
-import { transcriptPreview } from "../../utils/transcriptEvidence";
+const transcriptPreview = (text: string): string => text.slice(0, 4000);
 
 export interface OpenNoteFields {
   id: number | null;

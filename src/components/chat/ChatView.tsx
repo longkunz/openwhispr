@@ -305,12 +305,7 @@ export default function ChatView({
       />
       {showSearch && (
         <Suspense fallback={null}>
-          <CommandSearch
-            open={showSearch}
-            onOpenChange={setShowSearch}
-            mode="conversations"
-            onConversationSelect={handleSelectConversation}
-          />
+          <CommandSearch open={showSearch} onOpenChange={setShowSearch} />
         </Suspense>
       )}
       <SkillChatActionsContext.Provider value={skillChatActions}>

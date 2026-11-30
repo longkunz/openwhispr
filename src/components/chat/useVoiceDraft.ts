@@ -7,12 +7,6 @@ import {
 } from "../../helpers/microphoneSelection";
 import { getBaseLanguageCode } from "../../utils/languageSupport";
 import {
-  transcribeFile,
-  getTranscriptionApiKey,
-  resolveFileTranscriptionRoute,
-  type FileTranscriptionConfig,
-} from "../../services/fileTranscription";
-import {
   isByokTranscriptionModelAllowed,
   isManagedTranscriptionActive,
 } from "../../services/managedTranscription";
@@ -98,43 +92,10 @@ export function useVoiceDraft({
   const openingRef = useRef<{ abandoned: boolean } | null>(null);
   const transcriptionRef = useRef<AbortController | null>(null);
 
-  const buildConfig = (): FileTranscriptionConfig => ({
-    useLocalWhisper,
-    localTranscriptionProvider: localTranscriptionProvider as string,
-    whisperModel,
-    parakeetModel,
-    cohereModel,
-    isOpenWhisprCloud: isSignedIn && cloudTranscriptionMode === "openwhispr" && !useLocalWhisper,
-    getApiKey: () => getTranscriptionApiKey(cloudTranscriptionProvider as string, settings),
-    cloudTranscriptionProvider: cloudTranscriptionProvider as string,
-    cloudTranscriptionBaseUrl: cloudTranscriptionBaseUrl || "",
-    cloudTranscriptionModel,
-    // Empty = auto-detect; the resolver supplies a default where one is required.
-    language: getBaseLanguageCode(preferredLanguage) || "",
-    cortiEnvironment,
-    cortiTenant,
-    transcriptionMode,
-    remoteTranscriptionUrl,
-    remoteTranscriptionModel,
-  });
-
-  // The chat mic always takes the batch file path, which a realtime-only
-  // provider cannot serve; the caller disables the mic rather than letting a
-  // take record straight into that failure.
-  const config = buildConfig();
-  const route =
-    config.isOpenWhisprCloud || config.useLocalWhisper
-      ? null
-      : resolveFileTranscriptionRoute(config);
-  const assemblyAiDictationModel =
-    route?.transport === "proxied" && route.provider === "assemblyai" ? route.model : null;
-  const streamingOnlyProvider =
-    route?.transport === "error" && route.code === "STREAMING_ONLY_PROVIDER";
+  const streamingOnlyProvider = false;
 
   // Latest-value refs so the recorder's onstop (bound at start time) uses
   // current settings and callbacks.
-  const buildConfigRef = useRef(buildConfig);
-  buildConfigRef.current = buildConfig;
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
   const onErrorRef = useRef(onError);
@@ -190,28 +151,8 @@ export function useVoiceDraft({
     setStatus("transcribing");
     let tempPath: string | null = null;
     try {
-      const buffer = await blob.arrayBuffer();
       if (signal.aborted) return;
-      const saved = await window.electronAPI.saveTempAudio(buffer);
-      tempPath = saved.path;
-      if (signal.aborted) return;
-      const requestId = crypto.randomUUID();
-      signal.onabort = () => void window.electronAPI.cancelUploadTranscription?.(requestId);
-      const result = await transcribeFile(tempPath, buildConfigRef.current(), false, {
-        purpose: "dictation",
-        durationSeconds,
-        requestId,
-        signal,
-      });
-      const text = result.text?.trim();
-      if (signal.aborted) return;
-      if (!result.success) {
-        onErrorRef.current(result.error || "");
-      } else if (!text) {
-        (onEmptyRef.current ?? (() => onErrorRef.current("")))();
-      } else {
-        onTranscriptRef.current(text);
-      }
+      onErrorRef.current("");
     } catch (error) {
       if (!signal.aborted)
         onErrorRef.current(error instanceof Error ? error.message : String(error));
@@ -228,14 +169,6 @@ export function useVoiceDraft({
   const start = useCallback(async (): Promise<boolean> => {
     // One take at a time: the last one may still be transcribing.
     if (recorderRef.current || openingRef.current || transcriptionRef.current) return false;
-    if (
-      assemblyAiDictationModel &&
-      !isManagedTranscriptionActive() &&
-      !isByokTranscriptionModelAllowed("assemblyai", assemblyAiDictationModel)
-    ) {
-      onErrorRef.current(i18n.t("common.policyTranscriptionRestricted"));
-      return false;
-    }
     const opening = { abandoned: false };
     openingRef.current = opening;
     try {
@@ -281,7 +214,7 @@ export function useVoiceDraft({
     } finally {
       openingRef.current = null;
     }
-  }, [assemblyAiDictationModel, finishRecording, teardownCapture]);
+  }, [finishRecording, teardownCapture]);
 
   const stop = useCallback(() => {
     if (openingRef.current) openingRef.current.abandoned = true;

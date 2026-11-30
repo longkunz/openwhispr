@@ -19,11 +19,6 @@ test("dynamic prose and identity values keep their own direction", () => {
     ["src/components/ui/TranscriptionItem.tsx", /<p\s+dir="auto"[^>]*>\s*\{rawText\}/],
     ["src/components/CommandSearch.tsx", /<p\s+dir="auto"[^>]*>\s*\{transcript\.text\}/],
     [
-      "src/components/notes/SpacesTree.tsx",
-      /<span\s+dir="auto"[^>]*>\s*\{displayName\}\s*<\/span>/,
-    ],
-    ["src/components/notes/SpacesTree.tsx", /<span\s+dir="auto"[^>]*>\s*\{title\}\s*<\/span>/],
-    [
       "src/components/settings/WorkspaceMembersTab.tsx",
       /<p\s+dir="auto"[^>]*>\s*<HighlightMatch\s+text=\{member\.name \|\| member\.email\}/,
     ],
@@ -31,28 +26,11 @@ test("dynamic prose and identity values keep their own direction", () => {
       "src/components/settings/WorkspaceMembersTab.tsx",
       /<p\s+dir="auto"[^>]*>\s*\{request\.name \?\? request\.email\}/,
     ],
-    [
-      "src/components/notes/UploadAudioView.tsx",
-      /<p\s+dir="auto"[^>]*>\s*\{downloadProgress\.title\}/,
-    ],
-    [
-      "src/components/notes/UploadAudioView.tsx",
-      /<span\s+dir="auto"[^>]*>\s*\{folderPathLabel\(f, folders, t\)\}/,
-    ],
   ];
 
   for (const [file, pattern] of expectations) {
     assert.match(source(file), pattern, `${file} lost its content-direction policy`);
   }
-
-  const treeContainerLabels = source("src/components/notes/SpacesTree.tsx").match(
-    /<span\s+dir="auto"[^>]*>[\s\S]*?\{displayName\}\s*<\/span>/g
-  );
-  assert.equal(
-    treeContainerLabels?.length,
-    2,
-    "space and localized folder labels must both detect their content direction"
-  );
 });
 
 test("technical output values remain LTR inside an Arabic document", () => {
@@ -84,14 +62,6 @@ test("technical output values remain LTR inside an Arabic document", () => {
     [
       "src/components/EnterpriseProviderConfig.tsx",
       /<select\s+dir="ltr"\s+value=\{store\.vertexLocation\}/,
-    ],
-    [
-      "src/components/notes/UploadAudioView.tsx",
-      /<p\s+dir="ltr"[^>]*font-medium[^>]*>\s*\{file\.name\}/,
-    ],
-    [
-      "src/components/notes/UploadAudioView.tsx",
-      /<p\s+dir="ltr"[^>]*max-w-sm[^>]*>\s*\{file\.name\}/,
     ],
     ["src/components/ui/SidebarModal.tsx", /<span\s+dir="ltr"[\s\S]*?v\{version\}/],
     ["src/components/ui/ModelCardList.tsx", /<span\s+dir="ltr"[\s\S]*?\{model\.label\}/],
@@ -131,14 +101,6 @@ test("direction-sensitive transient motion mirrors in RTL", () => {
 
 test("user-authored names and previews detect direction at their display boundary", () => {
   const expectations = [
-    ["src/components/CommandSearch.tsx", /<p\s+dir="auto"[^>]*>\s*\{conv\.title\}/],
-    [
-      "src/components/CommandSearch.tsx",
-      /<p\s+dir="auto"[^>]*>\s*\{conv\.last_message\.slice\(0, 90\)\}/,
-    ],
-    ["src/components/CommandSearch.tsx", /<span\s+dir="auto"[^>]*>\s*\{spaceLabel\(scopeSpace\)\}/],
-    ["src/components/CommandSearch.tsx", /<span\s+dir="auto"[^>]*>\s*\{spaceLabel\(space\)\}/],
-    ["src/components/CommandSearch.tsx", /<p\s+dir="auto"[^>]*>\s*\{target\.label\}/],
     ["src/components/chat/ConversationItem.tsx", /<p\s+dir="auto"[^>]*>\s*\{title\}/],
     ["src/components/chat/ConversationItem.tsx", /<span\s+dir="auto"[^>]*>\s*\{sourceNote\.title/],
     ["src/components/chat/SourceNoteBar.tsx", /<span\s+dir="auto"[^>]*>\s*\{title\}/],
@@ -147,24 +109,6 @@ test("user-authored names and previews detect direction at their display boundar
       /<p\s+dir="auto"[^>]*>\s*\{conversation\.preview\}/,
     ],
     ["src/components/chat/ChatMessage.tsx", /<p\s+dir="auto"[^>]*>\s*\{title\}/],
-    [
-      "src/components/notes/MeetingTranscriptChat.tsx",
-      /<span\s+dir="auto"[^>]*>\s*\{speakerLabel\}/,
-    ],
-    ["src/components/notes/MeetingTranscriptChat.tsx", /<span\s+dir="auto"[^>]*>\s*\{text\}/],
-    [
-      "src/components/notes/MeetingTranscriptChat.tsx",
-      /<span\s+dir="auto"[^>]*>\s*\{isYouSpeakerName\(segment\.suggestedName![^}]*\?\s*recorderLabel\s*:\s*segment\.suggestedName\}/,
-    ],
-    [
-      "src/components/notes/MeetingTranscriptChat.tsx",
-      /<span\s+dir="auto"[^>]*>\s*\{displayLabel\}/,
-    ],
-    ["src/components/notes/CreateSpaceDialog.tsx", /<span\s+dir="auto"[^>]*>\s*\{item\.name\}/],
-    ["src/components/notes/CreateSpaceDialog.tsx", /<p\s+dir="auto"[^>]*>\s*\{workspace\.name\}/],
-    ["src/components/notes/SpaceMembersTable.tsx", /<span\s+dir="auto"[^>]*>\s*\{member\.name\}/],
-    ["src/components/notes/SpaceMembersTable.tsx", /<span\s+dir="auto"[^>]*>\s*\{team\.name\}/],
-    ["src/components/notes/SpaceMembersTable.tsx", /<span\s+dir="auto"[^>]*>\s*\{row\.teamName\}/],
     // The page shows the name only in its input.
     [
       "src/components/settings/WorkspaceGeneralSection.tsx",

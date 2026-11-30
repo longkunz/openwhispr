@@ -15,8 +15,8 @@ import {
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
 } from "./workspace/dialogButtons";
-import { SpacePeopleField } from "./notes/SpacePeopleField";
-import { SpaceInviteSeatNotice } from "./notes/SpaceInviteSeatNotice";
+import { SpacePeopleField } from "./workspace/SpacePeopleField";
+import { SpaceInviteSeatNotice } from "./workspace/SpaceInviteSeatNotice";
 import { createTeam } from "../services/spaceActions";
 import { inviteAfterCreate, inviteFollowUpToast } from "../lib/inviteAfterCreate";
 import { useWorkspaceStore } from "../stores/workspaceStore";

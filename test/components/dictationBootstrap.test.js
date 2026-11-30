@@ -28,7 +28,6 @@ for (const panel of [false, true]) {
             getPlatform: () => "win32",
             setOnboardingWindowMode: async (mode) => calls.push(["window-mode", mode]),
             setOnboardingActive: async (active) => calls.push(["onboarding", active]),
-            noteFilesSetEnabled: async (...args) => calls.push(["note-files", ...args]),
           },
         },
       });
@@ -51,7 +50,7 @@ for (const panel of [false, true]) {
     }`,
           "/stores/policyStore": `export const usePolicyStore = selector => selector({ deviceReady: true, status: "unmanaged" });
       usePolicyStore.getState = () => ({ bootstrap: async () => {} });`,
-          "/stores/settingsStore": `export const useSettingsStore = { getState: () => ({ noteFilesEnabled: false }) };`,
+          "/stores/settingsStore": `export const useSettingsStore = { getState: () => ({}) };`,
         },
       });
       const { default: AppRouter } = await vite.ssrLoadModule("/AppRouter.jsx");
@@ -72,7 +71,6 @@ for (const panel of [false, true]) {
         calls.some(([kind]) => kind === "window-mode"),
         panel
       );
-      assert.ok(calls.some(([kind]) => kind === "note-files"));
     }
   );
 }

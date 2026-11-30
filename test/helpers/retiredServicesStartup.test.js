@@ -19,7 +19,6 @@ test("core startup keeps local notes and capture managers without assistant or d
     hotkeyManager: {},
     getUiLanguage: () => "en",
     setActiveAccountId: (...args) => calls.push(args),
-    ensureAccountDefaultFolders() {},
     setWindowManager() {},
   });
   const context = {
@@ -115,11 +114,8 @@ test("retired cloud discovery and dictation cleanup need no account service", as
     )
   );
   const context = {};
-  vm.runInNewContext(
-    `${source}\nthis.stt = handleSttConfigRequest; this.notes = handleNoteRecordingConfigRequest;`,
-    context
-  );
-  for (const handler of [context.stt, context.notes]) {
+  vm.runInNewContext(`${source}\nthis.stt = handleSttConfigRequest;`, context);
+  for (const handler of [context.stt]) {
     const result = await handler();
     assert.equal(result.success, true);
     assert.equal(result.providers.length, 0);

@@ -337,16 +337,7 @@ export function startChatSend(input: StartChatSendInput): boolean {
     const invalidateChangedNote = (note: { id: number }): void => {
       if (note.id === input.sourceNoteId) invalidateNote();
     };
-    // Note changes and container revocation must reach this send after its source-note hook unmounts.
-    const noteDisposers = openNote
-      ? [
-          window.electronAPI?.onNoteUpdated?.(invalidateChangedNote),
-          window.electronAPI?.onNoteSynced?.(invalidateChangedNote),
-          window.electronAPI?.onNoteDeleted?.(invalidateChangedNote),
-          window.electronAPI?.onSpacePurged?.(invalidateNote),
-          window.electronAPI?.onFolderDeleted?.(invalidateNote),
-        ]
-      : [];
+    const noteDisposers: Array<(() => void) | undefined> = [];
     let claimedId: number | null = null;
     try {
       if (operation.conversationId === null) {

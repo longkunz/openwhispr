@@ -30,7 +30,6 @@ import {
   type StoredChatConversation,
 } from "./chatPersistence";
 import type { SendToAIOptions, TurnDetails } from "./chatTurnEngine";
-import { isConversationInScope, resolveAssistantScopeSpaceIds } from "../../lib/assistantNoteScope";
 import { useSourceNote, type SourceNote } from "./useSourceNote";
 import type { ChatSkills } from "./chatSkillMemory";
 import type { AgentState, Message, ToolCallInfo } from "./types";
@@ -188,16 +187,6 @@ export function useMainChatSession(): MainChatSession {
           return null;
         }
         if (source === "restore" && row.archived_at) {
-          if (owned) releaseChatConversation(id);
-          selectChat({ kind: "new-chat" });
-          return false;
-        }
-        const scopeSpaceIds = await resolveAssistantScopeSpaceIds();
-        if (!current()) {
-          if (owned) releaseChatConversation(id);
-          return false;
-        }
-        if (!isConversationInScope(row, scopeSpaceIds)) {
           if (owned) releaseChatConversation(id);
           selectChat({ kind: "new-chat" });
           return false;
@@ -404,13 +393,7 @@ export function useMainChatSession(): MainChatSession {
         const row = await window.electronAPI.getAgentConversation?.(
           currentSelection.conversationId
         );
-        const scopeSpaceIds = await resolveAssistantScopeSpaceIds();
-        if (
-          selectionToken() !== expectedToken ||
-          !row ||
-          !isConversationInScope(row, scopeSpaceIds)
-        )
-          return false;
+        if (selectionToken() !== expectedToken || !row) return false;
         // Another window running this conversation (or holding its question) keeps it.
         const id = currentSelection.conversationId;
         const claim = await claimChatConversation(id);

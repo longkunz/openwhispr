@@ -5,11 +5,9 @@ import type { TinfoilCatalogModel } from "../models/tinfoilModels";
 import type { UsageResponse } from "../lib/usageStore";
 import type { DictationTone, ToneAppCategory } from "../config/toneStyle";
 import type { EffectivePolicySnapshot } from "./policy";
-import type { SplitLiveSpeakers } from "../utils/transcriptSpeakerState";
 import type { EnterpriseAudioSetupContext, EnterpriseAudioTestLink } from "./enterpriseAudio";
 import type { TechnicalErrorDetailsData } from "../components/ui/useToast";
 import type { ProviderSettingsTarget } from "../utils/describeProviderError";
-import type { RemovedTranscriptSegment } from "../utils/diarizationCompletion";
 import type { SettingsTarget } from "./agentInteractions";
 import type {
   ManagedEnterpriseConfig,
@@ -1947,8 +1945,6 @@ declare global {
         callback: (snapshot: EffectivePolicySnapshot) => void
       ) => () => void;
 
-      getNoteRecordingConfig?: () => Promise<NoteRecordingConfigResult | null>;
-
       // Database operations
       saveTranscription: (
         text: string,
@@ -1965,10 +1961,6 @@ declare global {
         limit?: number,
         options?: { includeDiscarded?: boolean }
       ) => Promise<TranscriptionItem[]>;
-      recordAnalyticsEvent: (
-        input: AnalyticsEventInput
-      ) => Promise<{ success: boolean; eventId?: string; ignored?: boolean }>;
-      getAnalyticsSummary: () => Promise<AnalyticsSummary>;
       getPendingAnalyticsEvents: (
         limit?: number,
         context?: AnalyticsSyncContext
@@ -2096,78 +2088,7 @@ declare global {
         callback: (snippets: Array<{ trigger: string; replacement: string }>) => void
       ) => () => void;
 
-      // Note operations
-      saveNote: (
-        title: string,
-        content: string,
-        noteType?: string,
-        sourceFile?: string | null,
-        audioDuration?: number | null,
-        folderId?: number | null,
-        spaceId?: number | null,
-        transcript?: string | null,
-        writeGuard?: NoteWriteGuard
-      ) => Promise<{ success: boolean; note?: NoteItem }>;
-      getNote: (id: number) => Promise<NoteItem | null>;
-      getNotes: (
-        noteType?: string | null,
-        limit?: number,
-        folderId?: number | null,
-        spaceId?: number | null,
-        spaceIds?: number[] | null
-      ) => Promise<NoteItem[]>;
-      getSpaceNotes: (spaceId: number, limit?: number) => Promise<NoteItem[]>;
-      updateNote: (
-        id: number,
-        updates: {
-          clear_fields?: Array<"content" | "enhanced_content">;
-          title?: string;
-          content?: string;
-          enhanced_content?: string | null;
-          enhancement_prompt?: string | null;
-          enhancement_template_id?: string | null;
-          enhanced_at_content_hash?: string | null;
-          folder_id?: number | null;
-          space_id?: number;
-          transcript?: string | null;
-          calendar_event_id?: string | null;
-          participants?: string | null;
-          diarization_enabled?: number | null;
-          expected_speaker_count?: number | null;
-          client_note_id?: string;
-          cloud_id?: string | null;
-          cloud_updated_at?: string | null;
-          owner_user_id?: string | null;
-          updated_by_user_id?: string | null;
-          left_team?: number;
-        },
-        options?: { undoable: true; expected: NoteItem; turn?: string; writeGuard?: NoteWriteGuard }
-      ) => Promise<NoteMutationResult>;
-      getNoteUndos: () => Promise<Array<{ token: string; noteId: number; title: string }>>;
-      claimNoteUndo: (token: string) => Promise<boolean>;
-      undoNoteUpdate: (
-        token: string
-      ) => Promise<{ success: boolean; note?: NoteItem; error?: string }>;
-      discardNoteUndo: (id: number, token?: string) => Promise<void>;
-      deleteNote: (id: number) => Promise<{ success: boolean }>;
-      exportNote: (
-        noteId: number,
-        format: "txt" | "md"
-      ) => Promise<{ success: boolean; error?: string }>;
-      exportTranscript: (
-        noteId: number,
-        format: "txt" | "srt" | "json" | "md",
-        /** recorderLabel names the original recorder when someone else exports the note. */
-        options?: { recorderLabel?: string }
-      ) => Promise<{ success: boolean; error?: string }>;
       exportDictionary: (words: string[]) => Promise<{ success: boolean; error?: string }>;
-      searchNotes: (
-        query: string,
-        limit?: number,
-        spaceId?: number | null,
-        folderId?: number | null,
-        spaceIds?: number[] | null
-      ) => Promise<NoteItem[]>;
       // spaceIds: the spaces the assistant may read; an empty list reads nothing.
       semanticSearchNotes: (
         query: string,
@@ -2176,68 +2097,8 @@ declare global {
         folderId?: number | null,
         spaceIds?: readonly number[] | null
       ) => Promise<NoteItem[]>;
-      updateNoteCloudId: (id: number, cloudId: string) => Promise<NoteItem>;
-      updateNoteShareState: (
-        id: number,
-        state: { is_shared: number; share_token?: string | null }
-      ) => Promise<NoteItem>;
 
-      // Folder operations
-      getFolders: (spaceId?: number | null) => Promise<FolderItem[]>;
-      getDeviceNotes?: () => Promise<DeviceNotesList>;
-      getDeviceNote?: (id: number) => Promise<DeviceNote | null>;
-      moveDeviceNotes?: (request: {
-        noteIds?: number[];
-        folderId?: number;
-        workspaceId?: string | null;
-        /** One of the account's Private folders to file every note in. */
-        targetFolderId?: number;
-        accountId?: string | null;
-      }) => Promise<{ success: true; moved: NoteItem[]; skipped: number } | DeviceNotesFailure>;
-      getStandInOwnershipCandidates?: () => Promise<Array<{ id: number; cloud_id: string }>>;
-      resolveStandInOwnership?: (request: {
-        noteId: number;
-        cloudId: string;
-        owned: boolean;
-        accountId?: string | null;
-      }) => Promise<{ claimed: boolean } | DeviceNotesFailure>;
-      onDeviceNotesChanged?: (callback: () => void) => () => void;
-      createFolder: (
-        name: string,
-        spaceId?: number | null,
-        writeGuard?: NoteWriteGuard,
-        parentFolderId?: number | null
-      ) => Promise<{ success: boolean; folder?: FolderItem; error?: string } & FolderNameClash>;
-      deleteFolder: (
-        id: number
-      ) => Promise<{ success: boolean; error?: string; noteIds?: number[] }>;
-      renameFolder: (
-        id: number,
-        name: string
-      ) => Promise<{ success: boolean; folder?: FolderItem; error?: string } & FolderNameClash>;
-      moveFolderToSpace: (
-        id: number,
-        spaceId: number
-      ) => Promise<
-        {
-          success: boolean;
-          folder?: FolderItem;
-          notes?: NoteItem[];
-          error?: string;
-          code?: MoveRefusalCode;
-        } & FolderNameClash
-      >;
-      setFolderParent: (
-        id: number,
-        parentFolderId: number | null,
-        writeGuard?: NoteWriteGuard
-      ) => Promise<{ success: boolean; folder?: FolderItem; error?: string } & FolderNameClash>;
-      getFolderNoteCounts: () => Promise<
-        Array<{ space_id: number; folder_id: number | null; count: number }>
-      >;
-
-      // Space operations
-      getSpaces?: () => Promise<SpaceItem[]>;
+      // Account & workspace scope operations
       hasOtherAccountRows?: () => Promise<boolean>;
       accountChangedSince?: (occurredAt?: string) => Promise<boolean>;
       hasUnclaimedLegacyRows?: () => Promise<boolean>;
@@ -2327,75 +2188,6 @@ declare global {
         deletedNoteIds?: number[];
         deletedFolderIds?: number[];
       }>;
-      updateSpace?: (
-        id: number,
-        updates: { name?: string; emoji?: string | null }
-      ) => Promise<{ success: boolean; space?: SpaceItem; error?: string }>;
-      purgeSpace?: (
-        id: number,
-        options?: {
-          mode?: "preserve-dirty" | "destructive";
-          expectedAuthGeneration?: number;
-        }
-      ) => Promise<{
-        success: boolean;
-        code?: string;
-        error?: string;
-        noteIds?: number[];
-        spaceId?: number;
-        relocatedNotes?: NoteItem[];
-        relocatedCount?: number;
-        relocatedTitles?: string[];
-        preservedForOtherAccounts?: boolean;
-      }>;
-      upsertSpaceFromCloud?: (space: Record<string, unknown>) => Promise<SpaceItem>;
-      setSpaceSyncStatus?: (
-        id: number,
-        status: SpaceItem["sync_status"]
-      ) => Promise<{ success: boolean; space?: SpaceItem | null }>;
-      onSpacePurged?: (callback: (payload: { spaceId: number }) => void) => () => void;
-      onSpaceSynced?: (callback: (space: SpaceItem) => void) => () => void;
-
-      // Note files (markdown mirror)
-      noteFilesSetEnabled?: (
-        enabled: boolean,
-        customPath?: string,
-        options?: { skipRebuild?: boolean; startup?: boolean }
-      ) => Promise<{ success: boolean; error?: string }>;
-      noteFilesSetPath?: (path: string) => Promise<{ success: boolean; error?: string }>;
-      noteFilesRebuild?: () => Promise<{ success: boolean; error?: string }>;
-      noteFilesSetWorkspaceNames?: (
-        workspaces: Array<{ id: string; name: string }>
-      ) => Promise<{ success: boolean }>;
-      noteFilesGetDefaultPath?: () => Promise<string>;
-      noteFilesPickFolder?: () => Promise<{ canceled: boolean; path?: string }>;
-      granolaImportPickAndPreview?: () => Promise<{
-        canceled: boolean;
-        success?: boolean;
-        error?: string;
-        fileName?: string;
-        total?: number;
-        newCount?: number;
-        duplicateCount?: number;
-        sampleTitles?: string[];
-        rowIssueCount?: number;
-      }>;
-      granolaImportRun?: () => Promise<{
-        success: boolean;
-        error?: string;
-        imported?: number;
-        skipped?: number;
-        errors?: Array<{ clientNoteId: string; error: string }>;
-      }>;
-      dragonImportPickFile?: () => Promise<{
-        canceled: boolean;
-        success?: boolean;
-        error?: string;
-        fileName?: string;
-        bytes?: Uint8Array;
-      }>;
-      showNoteFile?: (noteId: number) => Promise<{ success: boolean }>;
-      showFolderInExplorer?: (folderId: number) => Promise<{ success: boolean }>;
 
       // Action operations
       getActions: () => Promise<ActionItem[]>;
@@ -2427,60 +2219,6 @@ declare global {
       // Audio file operations
       saveTempAudio: (buffer: ArrayBuffer) => Promise<{ success: boolean; path: string }>;
       deleteTempAudio: (tempPath: string) => Promise<{ success: boolean; error?: string }>;
-      selectAudioFile: (options?: { multiple?: boolean }) => Promise<{
-        canceled: boolean;
-        filePath?: string;
-        filePaths?: string[];
-      }>;
-      getFileSize?: (filePath: string) => Promise<number>;
-      transcribeAudioFile: (
-        filePath: string,
-        options?: {
-          provider?: LocalTranscriptionProvider;
-          model?: string;
-          language?: string;
-          requestId?: string;
-          purpose?: "dictation" | "upload";
-          [key: string]: unknown;
-        }
-      ) => Promise<{ success: boolean; text?: string; error?: string; code?: string }>;
-      getPathForFile: (file: File) => string;
-
-      // URL audio download
-      downloadUrlAudio: (
-        url: string,
-        downloadId?: string
-      ) => Promise<
-        | {
-            success: true;
-            tempPath: string;
-            title: string;
-            durationSeconds: number | null;
-            sizeBytes: number;
-          }
-        | { success: false; error: string; code?: string }
-      >;
-      cancelUrlDownload: (downloadId?: string) => Promise<{ success: boolean }>;
-      deleteTempFile: (filePath: string) => Promise<{ success: boolean; error?: string }>;
-      onUrlDownloadProgress?: (
-        callback: (data: {
-          stage: "resolving" | "downloading" | "ready";
-          percent: number;
-          title?: string;
-          downloadId?: string;
-        }) => void
-      ) => () => void;
-
-      // Note event listeners
-      onNoteAdded?: (callback: (note: NoteItem) => void) => () => void;
-      onNoteUpdated?: (callback: (note: NoteItem) => void) => () => void;
-      onNoteDeleted?: (callback: (payload: { id: number }) => void) => () => void;
-      onNoteSynced?: (callback: (note: NoteItem) => void) => () => void;
-      onFolderSynced?: (callback: (folder: FolderItem) => void) => () => void;
-      // noteIds: the notes the delete took with the folder (main's own delete and pulled ones).
-      onFolderDeleted?: (
-        callback: (payload: { id: number; noteIds?: number[] }) => void
-      ) => () => void;
 
       // Cross-window sync events
       emitSyncEvent?: (name: string, payload?: unknown) => Promise<{ success: boolean }>;
@@ -2491,7 +2229,6 @@ declare global {
       onTranscriptionUpdated?: (callback: (item: TranscriptionItem) => void) => () => void;
       onTranscriptionDeleted?: (callback: (payload: { id: number }) => void) => () => void;
       onTranscriptionsCleared?: (callback: (payload: { cleared: number }) => void) => () => void;
-      onAnalyticsChanged?: (callback: () => void) => () => void;
 
       // API key management
       getOpenAIKey: () => Promise<string>;
@@ -3439,63 +3176,6 @@ declare global {
         } & PolicyFailureMetadata
       >;
 
-      // Cloud audio file transcription
-      transcribeAudioFileCloud?: (
-        filePath: string,
-        options?: { requestId?: string; purpose?: "dictation" | "upload" }
-      ) => Promise<
-        {
-          success: boolean;
-          text?: string;
-          warning?: string;
-          failedChunks?: number;
-          totalChunks?: number;
-        } & PolicyFailureMetadata
-      >;
-
-      cancelUploadTranscription?: (requestId: string) => Promise<{ success: boolean }>;
-
-      onUploadTranscriptionProgress?: (
-        callback: (data: { stage: string; chunksTotal: number; chunksCompleted: number }) => void
-      ) => () => void;
-
-      // BYOK audio file transcription
-      transcribeAudioFileByok?: (options: {
-        filePath: string;
-        durationSeconds?: number;
-        requestId?: string;
-        purpose?: "dictation" | "upload";
-        apiKey: string;
-        baseUrl: string;
-        model: string;
-        diarize?: boolean;
-        timestamps?: boolean;
-        provider?: string;
-        language?: string;
-        environment?: string;
-        tenant?: string;
-        transcriptionMode?: string;
-        remoteTranscriptionUrl?: string;
-        remoteTranscriptionModel?: string;
-        managed?: {
-          kind: "managed";
-          provider: "azure" | "openai-compatible";
-          deployment: string;
-          context: ManagedEnterpriseRequestContext;
-        };
-      }) => Promise<{
-        success: boolean;
-        text?: string;
-        error?: string;
-        code?: string;
-        messageKey?: string;
-        diarized?: boolean;
-        segments?: Array<{ text: string; start: number; end: number; speaker?: string }>;
-        warning?: string;
-        failedChunks?: number;
-        totalChunks?: number;
-      }>;
-
       // Usage limit events
       notifyLimitReached?: (data: { wordsUsed: number; limit: number }) => void;
       onLimitReached?: (
@@ -4121,55 +3801,8 @@ declare global {
             speakerLockSource?: "user" | "diarization" | "suggestion";
           }>;
           speakerEmbeddings?: Record<string, number[]> | null;
-          removedSegments?: RemovedTranscriptSegment[];
-          splitLiveSpeakers?: SplitLiveSpeakers;
         }) => void
       ) => () => void;
-
-      // Speaker name mapping
-      getSpeakerMappings?: (noteId: number) => Promise<
-        Array<{
-          note_id: number;
-          speaker_id: string;
-          profile_id: number | null;
-          display_name: string;
-        }>
-      >;
-      setSpeakerMapping?: (
-        noteId: number,
-        speakerId: string,
-        displayName: string,
-        email?: string | null,
-        profileId?: number | null
-      ) => Promise<{ success: boolean; profileId: number | null }>;
-      removeSpeakerMapping?: (noteId: number, speakerId: string) => Promise<{ success: boolean }>;
-      getSpeakerProfiles?: () => Promise<
-        Array<{
-          id: number;
-          display_name: string;
-          email: string | null;
-          sample_count: number;
-          created_at: string;
-          updated_at: string;
-        }>
-      >;
-      attachSpeakerEmail?: (
-        profileId: number,
-        email: string | null
-      ) => Promise<{
-        success: boolean;
-        error?: string;
-        profile?: {
-          id: number;
-          display_name: string;
-          email: string | null;
-          sample_count: number;
-        };
-      }>;
-      saveNoteSpeakerEmbeddings?: (
-        noteId: number,
-        embeddings: Record<string, number[]>
-      ) => Promise<{ success: boolean }>;
 
       // Dictation realtime streaming
       dictationRealtimeWarmup?: (
@@ -4245,8 +3878,6 @@ declare global {
         success: boolean;
         config?: {
           dictationSileroEnabled: boolean;
-          noteRecordingSileroEnabled: boolean;
-          meetingSileroEnabled: boolean;
           threshold: number;
           minSpeechDurationMs: number;
           minSilenceDurationMs: number;
@@ -4258,8 +3889,6 @@ declare global {
       }>;
       setWhisperVadConfig?: (config: {
         dictationSileroEnabled?: boolean;
-        noteRecordingSileroEnabled?: boolean;
-        meetingSileroEnabled?: boolean;
         threshold?: number;
         minSpeechDurationMs?: number;
         minSilenceDurationMs?: number;
@@ -4322,13 +3951,6 @@ declare global {
         startSource?: MeetingStartSource;
       } | null>;
       onMeetingNoteNavigationPending?: (callback: () => void) => () => void;
-      meetingNoteOpenedWithoutRecording?: (noteSessionId: string) => Promise<void>;
-      meetingNoteClosed?: (noteSessionId: string) => Promise<void>;
-      getPendingNoteNavigation?: () => Promise<{
-        noteId: number;
-        folderId: number | null;
-      } | null>;
-      onNoteNavigationPending?: (callback: () => void) => () => void;
       onPreviewText?: (callback: (text: string) => void) => () => void;
       onPreviewAppend?: (callback: (text: string) => void) => () => void;
       onPreviewHold?: (callback: (payload: { showCleanup: boolean }) => void) => () => void;
