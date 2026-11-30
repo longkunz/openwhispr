@@ -81,7 +81,6 @@ test("afterPack signs native modules in the packaged Windows app", async (t) => 
   t.after(() => fs.rmSync(appOutDir, { recursive: true, force: true }));
   const unpacked = path.join(appOutDir, "resources", "app.asar.unpacked");
   for (const file of [
-    path.join(unpacked, "node_modules", "ffmpeg-static", "ffmpeg.exe"),
     path.join(unpacked, "node_modules", "ps-list", "vendor", "fastlist-0.3.0-x64.exe"),
     path.join(unpacked, "src", "workers", "onnxWorker.js"),
     path.join(appOutDir, "resources", "bin", "ow-onnxrt.dll"),

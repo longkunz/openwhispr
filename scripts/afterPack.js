@@ -10,8 +10,8 @@
 //    user flags from ~/.config/open-whispr-flags.conf, and falls back to
 //    --no-sandbox where the Chromium sandbox cannot work (AppImage/tar.gz
 //    on distros that restrict unprivileged user namespaces).
-// 3. Fails the build if required binaries (ffmpeg-static and ps-list vendor exe)
-//    are missing from app.asar.unpacked/.
+// 3. Fails the build if required Windows binaries (ps-list vendor exe, key listener,
+//    fast paste) are missing.
 
 const fs = require("fs");
 const path = require("path");
@@ -266,17 +266,6 @@ function verifyUnpackedBinaries(context) {
   const unpackedModulesDir = path.join(unpackedDir, "node_modules");
 
   const isWindows = context.electronPlatformName === "win32";
-
-  const ffmpegPath = path.join(
-    unpackedModulesDir,
-    "ffmpeg-static",
-    isWindows ? "ffmpeg.exe" : "ffmpeg"
-  );
-  if (!fs.existsSync(ffmpegPath)) {
-    throw new Error(
-      `afterPack: missing ${ffmpegPath} — ffmpeg-static was not unpacked from app.asar (asarUnpack/packaging failure); the packed app cannot spawn FFmpeg`
-    );
-  }
 
   // electron-builder strips *.exe from node_modules on non-Windows targets,
   // so the ps-list vendor executable only exists in Windows builds.

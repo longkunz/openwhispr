@@ -23,7 +23,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import WebSocket from "ws";
-import ffmpegPath from "ffmpeg-static";
+import ffmpegUtils from "../src/helpers/ffmpegUtils.js";
 import tokenProviders from "../src/helpers/realtimeTokenProviders.js";
 import audioUtils from "../src/utils/audioUtils.js";
 import geminiTranscription from "../src/helpers/geminiTranscription.js";
@@ -34,6 +34,8 @@ import { loadCanaryCatalog } from "./lib/canary-catalog.mjs";
 import { probeElevenLabsBatch } from "./lib/elevenlabs-batch-probe.mjs";
 import { probeElevenLabsRealtime } from "./lib/elevenlabs-realtime-probe.mjs";
 
+const { getFFmpegPath } = ffmpegUtils;
+const ffmpegPath = getFFmpegPath() || "ffmpeg";
 const { fetchRealtimeTokenForProvider } = tokenProviders;
 const { pcm16ToWav } = audioUtils;
 const { transcribeWithGemini } = geminiTranscription;
