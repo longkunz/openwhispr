@@ -508,6 +508,7 @@ impl App {
         let result = self
             .clipboard
             .copy(&delivery.text, delivery.target, delivery.keep);
+        self.clipboard.poll(ctx);
         if !self.deliveries.is_empty() {
             ctx.request_repaint_of(ViewportId::ROOT);
         }
@@ -613,20 +614,27 @@ impl App {
             return;
         };
         let mut action = None;
-        ctx.show_viewport_immediate(
-            settings_id(),
-            egui::ViewportBuilder::default()
-                .with_title("Cài đặt · OpenWhispr")
-                .with_icon(platform::icon())
-                .with_inner_size([1020.0, 680.0])
-                .with_min_inner_size([746.0, 440.0]),
-            |ctx, _| {
-                action = editor.show(ctx, &self.logo, &self.setting_icons);
-                if ctx.input(|input| input.viewport().close_requested()) {
-                    action = Some(Action::Close);
-                }
-            },
-        );
+        let mut viewport = egui::ViewportBuilder::default()
+            .with_title("Cài đặt · OpenWhispr")
+            .with_icon(platform::icon())
+            .with_inner_size([1020.0, 680.0])
+            .with_min_inner_size([746.0, 440.0])
+            .with_decorations(false);
+        let scale = ctx
+            .input(|input| input.viewport().native_pixels_per_point)
+            .unwrap_or(1.0);
+        if let Some(area) = platform::work_area(self.hwnd, scale) {
+            let size = area.size().min(Vec2::new(1020.0, 680.0));
+            viewport = viewport
+                .with_inner_size(size)
+                .with_position(area.center() - size / 2.0);
+        }
+        ctx.show_viewport_immediate(settings_id(), viewport, |ctx, _| {
+            action = editor.show(ctx, &self.logo, &self.setting_icons);
+            if ctx.input(|input| input.viewport().close_requested()) {
+                action = Some(Action::Close);
+            }
+        });
         self.nav = editor.page;
         match action {
             Some(Action::Close) => {}

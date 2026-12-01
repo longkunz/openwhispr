@@ -13,7 +13,7 @@ use windows_sys::Win32::{
     System::{
         DataExchange::{
             CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-            GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+            GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         Registry::{
@@ -257,7 +257,7 @@ impl OpenClipboardGuard {
         Ok(data)
     }
 
-    fn replace(&self, data: &[(u32, Vec<u8>)]) -> Result<u32, &'static str> {
+    fn replace(&self, data: &[(u32, Vec<u8>)]) -> Result<(), &'static str> {
         let handles: Vec<_> = data
             .iter()
             .map(|(format, bytes)| ClipboardMemory::new(bytes).map(|memory| (*format, memory)))
@@ -274,7 +274,7 @@ impl OpenClipboardGuard {
                 }
                 memory.0 = ptr::null_mut();
             }
-            Ok(GetClipboardSequenceNumber())
+            Ok(())
         }
     }
 }
@@ -351,11 +351,20 @@ impl Clipboard {
             None
         };
         let text = wide(text).into_iter().flat_map(u16::to_le_bytes).collect();
-        let sequence = clipboard.replace(&[(UNICODE_TEXT, text)])?;
+        clipboard.replace(&[(UNICODE_TEXT, text)])?;
         drop(clipboard);
-        let pasted = paste && target == paste_target() && !modifiers_held() && ctrl_v();
+        // SAFETY: Read the published clipboard owner and sequence after closing the
+        // write transaction. Some clipboard backends commit the change at that point.
+        let (own_clipboard, sequence) = unsafe {
+            (
+                GetClipboardOwner() == self.hwnd,
+                GetClipboardSequenceNumber(),
+            )
+        };
+        let pasted =
+            own_clipboard && paste && target == paste_target() && !modifiers_held() && ctrl_v();
 
-        if let Some(original) = original {
+        if own_clipboard && let Some(original) = original {
             self.pending = Some(Restore {
                 original,
                 sequence,

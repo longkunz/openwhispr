@@ -144,6 +144,7 @@ impl Editor {
         }
         egui::SidePanel::left("nav")
             .exact_width(226.0)
+            .show_separator_line(false)
             .resizable(false)
             .frame(
                 Frame::new()
@@ -240,9 +241,6 @@ impl Editor {
                     ui.colored_label(DANGER, &self.error);
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Quay lại").clicked() {
-                        action = Some(Action::Close);
-                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
                             .add_enabled(!self.capturing(), primary("Lưu cài đặt"))
@@ -260,8 +258,28 @@ impl Editor {
                     .inner_margin(Margin::symmetric(40, 22)),
             )
             .show(ctx, |ui| {
-                ui.label(RichText::new(self.page.title()).size(14.0).strong());
-                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let grab = ui.add_sized(
+                        [(ui.available_width() - 34.0).max(0.0), 26.0],
+                        egui::Label::new(RichText::new(self.page.title()).size(14.0).strong())
+                            .sense(egui::Sense::drag()),
+                    );
+                    if grab.drag_started() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    if ui
+                        .add_sized(
+                            [26.0, 26.0],
+                            egui::Button::new(RichText::new("×").size(20.0).color(MUTED))
+                                .frame(false),
+                        )
+                        .on_hover_text("Đóng cài đặt")
+                        .clicked()
+                    {
+                        action = Some(Action::Close);
+                    }
+                });
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical()
                     .id_salt(self.page)
                     .auto_shrink([false, false])
@@ -722,18 +740,29 @@ fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
 }
 
 fn divider(ui: &mut Ui) {
-    ui.separator();
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(1.0_f32, BORDER),
+    );
 }
 
 fn row(ui: &mut Ui, title: &str, description: &str, control: impl FnOnce(&mut Ui)) {
     let width = ui.available_width();
     ui.horizontal(|ui| {
-        ui.allocate_ui(Vec2::new((width - 212.0).max(140.0), 34.0), |ui| {
-            ui.label(RichText::new(title).font(FontId::proportional(13.0)));
-            if !description.is_empty() {
-                ui.label(RichText::new(description).size(12.0).color(MUTED));
-            }
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new((width - 212.0).max(140.0), 34.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(title).font(FontId::proportional(13.0)));
+                if !description.is_empty() {
+                    ui.label(RichText::new(description).size(12.0).color(MUTED));
+                }
+            },
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), control);
     });
 }
