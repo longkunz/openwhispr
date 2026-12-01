@@ -14,6 +14,8 @@ SetCompressor /SOLID lzma
 OutFile "${OUTPUT}"
 
 !include "MUI2.nsh"
+!define MUI_ICON "..\assets\icon.ico"
+!define MUI_UNICON "..\assets\icon.ico"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -45,5 +47,6 @@ Section "Uninstall"
   Delete "$INSTDIR\GoCaiDat.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWhisprRust"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OpenWhisprRust"
   DeleteRegKey HKCU "Software\OpenWhisprRust"
 SectionEnd

@@ -2,10 +2,11 @@
 
 Ứng dụng đọc chính tả tiếng Việt dành cho Windows 10/11 x64, viết bằng Rust với giao diện sáng. Cửa sổ nổi nằm trên các cửa sổ khác và có thể kéo đến vị trí thuận tiện.
 
-- **Thu âm** bằng nút trên cửa sổ nổi hoặc phím tắt toàn cục `Ctrl+Shift+Space`. Trong phần **Cài đặt**, bạn có thể đổi tổ hợp phím hoặc bật chế độ giữ phím để nói.
+- **Thu âm** bằng nút trên cửa sổ nổi hoặc phím tắt toàn cục `Ctrl+Shift+Space`. Trong **Cài đặt → Phím tắt**, nhấp vào tổ hợp hiện tại hoặc **Thêm tổ hợp** và nhấn các phím muốn dùng. Chọn chế độ nhấn bật/tắt hoặc giữ để nói.
+- **Mở cài đặt** từ biểu tượng OpenWhispr ở khay hệ thống hoặc bằng cách nhấp phải vào biểu tượng nổi. Trang **Chung** có vị trí biểu tượng, tự ẩn, âm báo, khởi động khi đăng nhập và lựa chọn micrô.
 - **Nhận dạng tiếng nói** qua máy chủ tự lưu trữ. Mặc định ứng dụng dùng `https://stt.gehihi.dev/v1` và mô hình `vietasr`. Bạn có thể đổi máy chủ, mô hình, micrô và thêm tiêu đề HTTP, chẳng hạn `Authorization` hoặc `X-API-Key`.
 - **Truyền trực tiếp** qua VietASR khi bật trong **Cài đặt**. Máy chủ nhận PCM16 mono 16 kHz qua WebSocket. Bản xem trước có thể thay đổi trong lúc nói. Khi kết thúc, ứng dụng dùng kết quả cuối của máy chủ. Nếu stream lỗi, ứng dụng gửi bản ghi WAV tới cùng máy chủ qua HTTP.
-- **Sao chép và dán** kết quả cuối. Ứng dụng sao chép kết quả vào bộ nhớ tạm. Nếu bật tự dán, hãy dùng phím tắt khi con trỏ đang ở nơi cần nhập văn bản.
+- **Bộ nhớ tạm** có hai lựa chọn riêng. Bật **Tự động dán** để chèn bản chép lời vào cửa sổ đang nhập liệu. Bật **Giữ bản chép lời trong bộ nhớ tạm** để dán lại kết quả. Khi chỉ bật tự động dán, OpenWhispr khôi phục bộ nhớ tạm sau khi dán và tôn trọng nội dung mới bạn sao chép.
 
 Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong bộ nhớ và được gửi tới máy chủ đang cấu hình. Địa chỉ, mô hình, phím tắt và tiêu đề HTTP được lưu trong tệp `OpenWhispr Rust/cai-dat.json` thuộc thư mục cấu hình của người dùng. Giá trị các tiêu đề HTTP trong tệp này là văn bản thuần. Nếu đang dùng bản Electron, nhập lại các tùy chọn muốn giữ trong **Cài đặt**.
 
@@ -33,3 +34,5 @@ Rust Anything 5.1.0 được dùng để phân tích bản Electron và đối c
 ## Giấy phép
 
 [MIT](LICENSE). Phông Noto Sans được nhúng với giấy phép [SIL OFL 1.1](assets/NotoSans-LICENSE.txt).
+
+Logo, biểu tượng Windows, dấu vòng âm thanh và icon điều hướng dùng tài nguyên từ bản Electron của OpenWhispr. [Mã nguồn gốc](https://github.com/longkunz/openwhispr/tree/222655bb7c10a8043c1a6ea812e4fd4b9fefa3bb/src)

@@ -1,0 +1,437 @@
+use std::{
+    io,
+    os::windows::ffi::OsStrExt,
+    ptr,
+    time::{Duration, Instant},
+};
+
+use eframe::egui::{Context, ViewportId};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows_sys::Win32::{
+    Foundation::{GlobalFree, HGLOBAL, HWND},
+    Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
+    System::{
+        DataExchange::{
+            CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+            GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+        },
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
+        Registry::{
+            HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+            RegSetKeyValueW,
+        },
+    },
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        },
+        Shell::ShellExecuteW,
+        WindowsAndMessaging::{
+            GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+            SW_SHOWNORMAL, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+        },
+    },
+};
+
+const UNICODE_TEXT: u32 = 13;
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "OpenWhisprRust";
+const RESTORE_DELAY: Duration = Duration::from_millis(500);
+const MAX_CLIPBOARD_BYTES: usize = 32 * 1024 * 1024;
+
+pub fn icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-48.png"))
+        .expect("Tài nguyên biểu tượng OpenWhispr không hợp lệ")
+}
+
+pub fn window_handle(window: &impl HasWindowHandle) -> HWND {
+    match window.window_handle().map(|handle| handle.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
+        _ => ptr::null_mut(),
+    }
+}
+
+pub fn keep_focus(hwnd: HWND) {
+    if !hwnd.is_null() {
+        // SAFETY: The handle belongs to the native viewport on this UI thread.
+        unsafe {
+            let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, styles | WS_EX_NOACTIVATE as isize);
+        }
+    }
+}
+
+pub fn paste_target() -> HWND {
+    let mut process = 0;
+    // SAFETY: The output pointer lives through the Win32 call.
+    let hwnd = unsafe {
+        let hwnd = GetForegroundWindow();
+        if !hwnd.is_null() {
+            GetWindowThreadProcessId(hwnd, &mut process);
+        }
+        hwnd
+    };
+    if process == 0 || process == std::process::id() {
+        ptr::null_mut()
+    } else {
+        hwnd
+    }
+}
+
+pub fn modifiers_held() -> bool {
+    [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+        .into_iter()
+        .any(key_held)
+}
+
+pub fn key_held(key: u16) -> bool {
+    // SAFETY: This queries the current state of a virtual key.
+    unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+}
+
+fn ctrl_v() -> bool {
+    fn input(key: u16, flags: u32) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        }
+    }
+    let inputs = [
+        input(VK_CONTROL, 0),
+        input(VK_V, 0),
+        input(VK_V, KEYEVENTF_KEYUP),
+        input(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
+    // SAFETY: SendInput reads this array of initialized INPUT structures synchronously.
+    unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            size_of::<INPUT>() as i32,
+        ) == inputs.len() as u32
+    }
+}
+
+pub fn cue(recording: bool) {
+    let wave: &[u8] = if recording {
+        include_bytes!("../assets/dictation-start.wav")
+    } else {
+        include_bytes!("../assets/dictation-stop.wav")
+    };
+    // SAFETY: The in-memory WAV has static lifetime, including during async playback.
+    unsafe {
+        PlaySoundW(
+            wave.as_ptr().cast(),
+            ptr::null_mut(),
+            SND_MEMORY | SND_ASYNC | SND_NODEFAULT,
+        )
+    };
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+pub fn microphone_privacy() {
+    let uri = wide("ms-settings:privacy-microphone");
+    // SAFETY: All strings are NUL-terminated and live through the call.
+    unsafe {
+        ShellExecuteW(
+            ptr::null_mut(),
+            ptr::null(),
+            uri.as_ptr(),
+            ptr::null(),
+            ptr::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+pub fn starts_at_login() -> bool {
+    let mut bytes = 0u32;
+    // SAFETY: The registry path and value are NUL-terminated. No data buffer is requested.
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(RUN_KEY).as_ptr(),
+            wide(RUN_VALUE).as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut bytes,
+        ) == 0
+    }
+}
+
+pub fn set_start_at_login(enabled: bool) -> io::Result<()> {
+    let executable = std::env::current_exe()?;
+    let command: Vec<u16> = std::iter::once(u16::from(b'"'))
+        .chain(executable.as_os_str().encode_wide())
+        .chain("\" --background".encode_utf16())
+        .chain([0])
+        .collect();
+    let key = wide(RUN_KEY);
+    let name = wide(RUN_VALUE);
+    // SAFETY: The registry path, value name and executable command are NUL-terminated.
+    let status = unsafe {
+        if enabled {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                command.as_ptr().cast(),
+                (2 * command.len()) as u32,
+            )
+        } else {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr())
+        }
+    };
+    if status == 0 || (!enabled && status == 2) {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status as i32))
+    }
+}
+
+struct OpenClipboardGuard;
+
+impl OpenClipboardGuard {
+    fn open(hwnd: HWND) -> Result<Self, &'static str> {
+        // SAFETY: The caller supplies our live window handle. Drop closes the clipboard.
+        if unsafe { OpenClipboard(hwnd) } == 0 {
+            return Err("Bộ nhớ tạm đang được ứng dụng khác sử dụng.");
+        }
+        Ok(Self)
+    }
+
+    fn snapshot(&self) -> Result<Vec<(u32, Vec<u8>)>, &'static str> {
+        // These standard formats use HGLOBAL. Windows can regenerate bitmap and
+        // ANSI formats when a DIB and Unicode text are restored.
+        const MEMORY_FORMATS: &[u32] = &[1, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17];
+        let mut data = Vec::new();
+        let mut format = 0;
+        let mut total = 0;
+        let mut bitmap = false;
+        loop {
+            // SAFETY: This guard owns the system clipboard for the duration of enumeration.
+            format = unsafe { EnumClipboardFormats(format) };
+            if format == 0 {
+                break;
+            }
+            if format == 2 || format == 9 {
+                bitmap = true;
+                continue;
+            }
+            if !MEMORY_FORMATS.contains(&format) && !(0xc000..=0xffff).contains(&format) {
+                return Err("Không thể bảo toàn định dạng hiện có trong bộ nhớ tạm.");
+            }
+            // SAFETY: Clipboard data belongs to the system and is copied before we close it.
+            let bytes = unsafe {
+                let handle = GetClipboardData(format);
+                let size = GlobalSize(handle);
+                if size == 0 || size > MAX_CLIPBOARD_BYTES - total {
+                    return Err("Không thể sao lưu dữ liệu hiện có trong bộ nhớ tạm.");
+                }
+                let raw = GlobalLock(handle).cast::<u8>();
+                if raw.is_null() {
+                    return Err("Không đọc được dữ liệu hiện có trong bộ nhớ tạm.");
+                }
+                let bytes = std::slice::from_raw_parts(raw, size).to_vec();
+                GlobalUnlock(handle);
+                bytes
+            };
+            total += bytes.len();
+            data.push((format, bytes));
+        }
+        if bitmap && !data.iter().any(|(format, _)| *format == 8 || *format == 17) {
+            return Err("Không thể bảo toàn hình ảnh hiện có trong bộ nhớ tạm.");
+        }
+        Ok(data)
+    }
+
+    fn replace(&self, data: &[(u32, Vec<u8>)]) -> Result<u32, &'static str> {
+        let handles: Vec<_> = data
+            .iter()
+            .map(|(format, bytes)| ClipboardMemory::new(bytes).map(|memory| (*format, memory)))
+            .collect::<Result<_, _>>()?;
+        // SAFETY: Our window currently owns the open clipboard. Successful SetClipboardData
+        // calls transfer ownership, so those handles are disarmed.
+        unsafe {
+            if EmptyClipboard() == 0 {
+                return Err("Không thể cập nhật bộ nhớ tạm.");
+            }
+            for (format, mut memory) in handles {
+                if SetClipboardData(format, memory.0).is_null() {
+                    return Err("Không thể ghi dữ liệu vào bộ nhớ tạm.");
+                }
+                memory.0 = ptr::null_mut();
+            }
+            Ok(GetClipboardSequenceNumber())
+        }
+    }
+}
+
+impl Drop for OpenClipboardGuard {
+    fn drop(&mut self) {
+        // SAFETY: Each guard follows a successful OpenClipboard call on this thread.
+        unsafe { CloseClipboard() };
+    }
+}
+
+struct ClipboardMemory(HGLOBAL);
+
+impl ClipboardMemory {
+    fn new(bytes: &[u8]) -> Result<Self, &'static str> {
+        // SAFETY: We allocate and lock exactly bytes.len() writable bytes and unlock before use.
+        unsafe {
+            let memory = Self(GlobalAlloc(GMEM_MOVEABLE, bytes.len()));
+            if memory.0.is_null() {
+                return Err("Không đủ bộ nhớ để cập nhật bộ nhớ tạm.");
+            }
+            let dest = GlobalLock(memory.0).cast::<u8>();
+            if dest.is_null() {
+                return Err("Không thể cập nhật bộ nhớ tạm.");
+            }
+            ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len());
+            GlobalUnlock(memory.0);
+            Ok(memory)
+        }
+    }
+}
+
+impl Drop for ClipboardMemory {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: Ownership has not transferred to the clipboard.
+            unsafe { GlobalFree(self.0) };
+        }
+    }
+}
+
+pub struct Clipboard {
+    hwnd: HWND,
+    pending: Option<Restore>,
+}
+
+struct Restore {
+    original: Vec<(u32, Vec<u8>)>,
+    sequence: u32,
+    due: Instant,
+}
+
+impl Clipboard {
+    pub fn new(hwnd: HWND) -> Self {
+        Self {
+            hwnd,
+            pending: None,
+        }
+    }
+
+    pub fn copy(&mut self, text: &str, target: HWND, keep: bool) -> Result<bool, &'static str> {
+        if !self.restore(true)? {
+            return Err("Đang khôi phục bộ nhớ tạm. Hãy thử lại.");
+        }
+        let paste = !target.is_null() && target == paste_target() && !modifiers_held();
+        if !paste && !keep {
+            return Ok(false);
+        }
+
+        let clipboard = OpenClipboardGuard::open(self.hwnd)?;
+        let original = if paste && !keep {
+            Some(clipboard.snapshot()?)
+        } else {
+            None
+        };
+        let text = wide(text).into_iter().flat_map(u16::to_le_bytes).collect();
+        let sequence = clipboard.replace(&[(UNICODE_TEXT, text)])?;
+        drop(clipboard);
+        let pasted = paste && target == paste_target() && !modifiers_held() && ctrl_v();
+
+        if let Some(original) = original {
+            self.pending = Some(Restore {
+                original,
+                sequence,
+                due: Instant::now()
+                    + if pasted {
+                        RESTORE_DELAY
+                    } else {
+                        Duration::ZERO
+                    },
+            });
+        }
+        Ok(pasted)
+    }
+
+    pub fn restoring(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn poll(&mut self, ctx: &Context) {
+        let Some(pending) = &self.pending else { return };
+        let remaining = pending.due.saturating_duration_since(Instant::now());
+        if !remaining.is_zero() {
+            ctx.request_repaint_after_for(remaining, ViewportId::ROOT);
+            return;
+        }
+        if self.restore(false).is_ok_and(|done| !done) {
+            ctx.request_repaint_after_for(Duration::from_millis(50), ViewportId::ROOT);
+        }
+    }
+
+    fn restore(&mut self, force: bool) -> Result<bool, &'static str> {
+        let Some(pending) = &self.pending else {
+            return Ok(true);
+        };
+        if !force && Instant::now() < pending.due {
+            return Ok(false);
+        }
+        // SAFETY: This returns a counter and doesn't read clipboard data.
+        if unsafe { GetClipboardSequenceNumber() } != pending.sequence {
+            self.pending = None;
+            return Ok(true);
+        }
+        let Ok(clipboard) = OpenClipboardGuard::open(self.hwnd) else {
+            return Ok(false);
+        };
+        let pending = self.pending.take().expect("Clipboard restore pending");
+        // SAFETY: Recheck under the clipboard lock to avoid overwriting a new copy.
+        if unsafe { GetClipboardSequenceNumber() } == pending.sequence {
+            clipboard.replace(&pending.original)?;
+        }
+        Ok(true)
+    }
+}
+
+impl Drop for Clipboard {
+    fn drop(&mut self) {
+        let _ = self.restore(true);
+    }
+}
+
+pub fn work_area(hwnd: HWND, pixels_per_point: f32) -> Option<eframe::egui::Rect> {
+    use eframe::egui::{Rect, pos2};
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: info is an initialized MONITORINFO with its required size.
+    let success =
+        unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
+    (success != 0).then(|| {
+        Rect::from_min_max(
+            pos2(info.rcWork.left as f32, info.rcWork.top as f32) / pixels_per_point,
+            pos2(info.rcWork.right as f32, info.rcWork.bottom as f32) / pixels_per_point,
+        )
+    })
+}

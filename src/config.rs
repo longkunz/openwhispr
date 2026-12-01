@@ -1,6 +1,5 @@
 use std::{fs, io, path::Path};
 
-use global_hotkey::hotkey::HotKey;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -9,7 +8,7 @@ use crate::protocol::Endpoint;
 pub const DEFAULT_ENDPOINT: &str = "https://stt.gehihi.dev/v1";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Header {
     pub name: String,
     pub value: String,
@@ -27,7 +26,42 @@ pub struct Settings {
     pub streaming: bool,
     pub live_preview: bool,
     pub auto_paste: bool,
+    pub keep_clipboard: bool,
+    pub auto_hide: bool,
+    pub position: Position,
+    pub sound_cues: bool,
+    pub pause_media: bool,
+    pub start_minimized: bool,
+    pub mic_warm_seconds: u16,
 }
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Position {
+    Left,
+    Center,
+    #[default]
+    Right,
+}
+
+impl Position {
+    pub const ALL: [Self; 3] = [Self::Right, Self::Center, Self::Left];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "Dưới bên trái",
+            Self::Center => "Dưới ở giữa",
+            Self::Right => "Dưới bên phải",
+        }
+    }
+}
+
+pub const WARM_CHOICES: [(u16, &str); 4] = [
+    (0, "Tắt"),
+    (10, "10 giây"),
+    (60, "1 phút"),
+    (900, "15 phút"),
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -41,6 +75,13 @@ impl Default for Settings {
             streaming: false,
             live_preview: true,
             auto_paste: true,
+            keep_clipboard: false,
+            auto_hide: false,
+            position: Position::Right,
+            sound_cues: true,
+            pause_media: false,
+            start_minimized: false,
+            mic_warm_seconds: 0,
         }
     }
 }
@@ -76,11 +117,11 @@ impl Settings {
         Ok(())
     }
 
-    pub fn hotkey(&self) -> Result<HotKey, String> {
-        self.hotkey
-            .trim()
-            .parse()
-            .map_err(|_| format!("Phím tắt không hợp lệ. Ví dụ {DEFAULT_HOTKEY}."))
+    pub fn same_server(&self, other: &Self) -> bool {
+        self.endpoint == other.endpoint
+            && self.model == other.model
+            && self.headers == other.headers
+            && self.streaming == other.streaming
     }
 
     pub fn endpoint(&self) -> Result<Endpoint, String> {

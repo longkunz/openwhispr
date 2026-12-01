@@ -1,6 +1,6 @@
 use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use cpal::{
@@ -25,76 +25,156 @@ pub fn microphones() -> Vec<String> {
     names
 }
 
-pub fn start(
-    microphone: &str,
-    tx: mpsc::Sender<Vec<i16>>,
-    failed: Arc<AtomicBool>,
-) -> Result<Stream, String> {
-    let host = cpal::default_host();
-    let device = if microphone.is_empty() {
-        host.default_input_device()
-    } else {
-        host.input_devices()
-            .ok()
-            .and_then(|mut devices| devices.find(|d| d.name().is_ok_and(|n| n == microphone)))
-    }
-    .ok_or("Không tìm thấy micrô đã chọn.")?;
-    let config = device
-        .default_input_config()
-        .map_err(|_| "Không đọc được cấu hình micrô.")?;
-    let format = config.sample_format();
-    let config = config.into();
-    let stream = match format {
-        SampleFormat::I8 => stream::<i8>(&device, &config, tx, failed),
-        SampleFormat::I16 => stream::<i16>(&device, &config, tx, failed),
-        SampleFormat::I24 => stream::<cpal::I24>(&device, &config, tx, failed),
-        SampleFormat::I32 => stream::<i32>(&device, &config, tx, failed),
-        SampleFormat::I64 => stream::<i64>(&device, &config, tx, failed),
-        SampleFormat::U8 => stream::<u8>(&device, &config, tx, failed),
-        SampleFormat::U16 => stream::<u16>(&device, &config, tx, failed),
-        SampleFormat::U32 => stream::<u32>(&device, &config, tx, failed),
-        SampleFormat::U64 => stream::<u64>(&device, &config, tx, failed),
-        SampleFormat::F32 => stream::<f32>(&device, &config, tx, failed),
-        SampleFormat::F64 => stream::<f64>(&device, &config, tx, failed),
-        _ => return Err("Định dạng âm thanh của micrô chưa được hỗ trợ.".into()),
-    }
-    .map_err(|_| "Không mở được micrô. Hãy kiểm tra quyền truy cập.")?;
-    stream.play().map_err(|_| "Không bắt đầu được bản ghi.")?;
-    Ok(stream)
+pub struct Recorder {
+    stream: Option<Stream>,
+    name: String,
+    rate: u32,
+    capture: Arc<Mutex<Option<Capture>>>,
+    healthy: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
 }
 
-fn stream<T>(
-    device: &cpal::Device,
-    config: &StreamConfig,
-    tx: mpsc::Sender<Vec<i16>>,
+struct Capture {
+    samples: mpsc::Sender<Vec<i16>>,
     failed: Arc<AtomicBool>,
-) -> Result<Stream, cpal::BuildStreamError>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let channels = usize::from(config.channels);
-    let mut resampler = Resampler::new(config.sample_rate.0);
-    let failed_callback = failed.clone();
-    device.build_input_stream(
-        config,
-        move |samples: &[T], _| {
-            let mut mono = Vec::new();
-            for frame in samples.chunks_exact(channels) {
-                let mean = frame
-                    .iter()
-                    .map(|sample| sample.to_sample::<f32>())
-                    .sum::<f32>()
-                    / channels as f32;
-                resampler.push(mean, &mut mono);
+    resampler: Resampler,
+}
+
+impl Default for Recorder {
+    fn default() -> Self {
+        Self {
+            stream: None,
+            name: String::new(),
+            rate: 0,
+            capture: Arc::new(Mutex::new(None)),
+            healthy: Arc::new(AtomicBool::new(true)),
+            level: Arc::new(AtomicU32::new(0)),
+        }
+    }
+}
+
+impl Recorder {
+    pub fn start(
+        &mut self,
+        microphone: &str,
+        samples: mpsc::Sender<Vec<i16>>,
+        failed: Arc<AtomicBool>,
+    ) -> Result<(), String> {
+        // The default device can change while a warm stream is open. Resolve it again
+        // whenever a capture starts to follow the Windows default.
+        let host = cpal::default_host();
+        let device = if microphone.is_empty() {
+            host.default_input_device()
+        } else {
+            host.input_devices().ok().and_then(|mut devices| {
+                devices.find(|device| device.name().is_ok_and(|name| name == microphone))
+            })
+        }
+        .ok_or("Không tìm thấy micrô đã chọn.")?;
+        let name = device.name().map_err(|_| "Không nhận diện được micrô.")?;
+        if self.stream.is_none() || self.name != name || !self.healthy.load(Ordering::Relaxed) {
+            self.close();
+            let config = device
+                .default_input_config()
+                .map_err(|_| "Không đọc được cấu hình micrô.")?;
+            let format = config.sample_format();
+            let config: StreamConfig = config.into();
+            self.rate = config.sample_rate.0;
+            self.healthy.store(true, Ordering::Relaxed);
+            let stream = match format {
+                SampleFormat::I8 => self.build::<i8>(&device, &config),
+                SampleFormat::I16 => self.build::<i16>(&device, &config),
+                SampleFormat::I24 => self.build::<cpal::I24>(&device, &config),
+                SampleFormat::I32 => self.build::<i32>(&device, &config),
+                SampleFormat::I64 => self.build::<i64>(&device, &config),
+                SampleFormat::U8 => self.build::<u8>(&device, &config),
+                SampleFormat::U16 => self.build::<u16>(&device, &config),
+                SampleFormat::U32 => self.build::<u32>(&device, &config),
+                SampleFormat::U64 => self.build::<u64>(&device, &config),
+                SampleFormat::F32 => self.build::<f32>(&device, &config),
+                SampleFormat::F64 => self.build::<f64>(&device, &config),
+                _ => return Err("Định dạng âm thanh của micrô chưa được hỗ trợ.".into()),
             }
-            if !mono.is_empty() && tx.try_send(mono).is_err() {
-                failed_callback.store(true, Ordering::Relaxed);
-            }
-        },
-        move |_| failed.store(true, Ordering::Relaxed),
-        None,
-    )
+            .map_err(|_| "Không mở được micrô. Hãy kiểm tra quyền truy cập.")?;
+            stream.play().map_err(|_| "Không bắt đầu được bản ghi.")?;
+            self.name = name;
+            self.stream = Some(stream);
+        }
+        *self.capture.lock().map_err(|_| CAPTURE_ERROR)? = Some(Capture {
+            samples,
+            failed,
+            resampler: Resampler::new(self.rate),
+        });
+        Ok(())
+    }
+
+    pub fn detach(&mut self) {
+        if let Ok(mut capture) = self.capture.lock() {
+            *capture = None;
+        }
+        self.level.store(0, Ordering::Relaxed);
+    }
+
+    pub fn close(&mut self) {
+        self.detach();
+        self.stream = None;
+    }
+
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    fn build<T>(
+        &self,
+        device: &cpal::Device,
+        config: &StreamConfig,
+    ) -> Result<Stream, cpal::BuildStreamError>
+    where
+        T: SizedSample,
+        f32: FromSample<T>,
+    {
+        let channels = usize::from(config.channels);
+        let capture = self.capture.clone();
+        let on_error = capture.clone();
+        let health = self.healthy.clone();
+        let level = self.level.clone();
+        device.build_input_stream(
+            config,
+            move |samples: &[T], _| {
+                let Ok(mut capture) = capture.lock() else {
+                    return;
+                };
+                let Some(capture) = capture.as_mut() else {
+                    return;
+                };
+                let mut mono = Vec::new();
+                let mut sum = 0.0;
+                for frame in samples.chunks_exact(channels) {
+                    let mean = frame
+                        .iter()
+                        .map(|sample| sample.to_sample::<f32>())
+                        .sum::<f32>()
+                        / channels as f32;
+                    capture.resampler.push(mean, &mut mono);
+                    sum += mean * mean;
+                }
+                let rms = (sum / (samples.len() / channels).max(1) as f32).sqrt();
+                level.store(rms.to_bits(), Ordering::Relaxed);
+                if !mono.is_empty() && capture.samples.try_send(mono).is_err() {
+                    capture.failed.store(true, Ordering::Relaxed);
+                }
+            },
+            move |_| {
+                health.store(false, Ordering::Relaxed);
+                if let Ok(capture) = on_error.lock()
+                    && let Some(capture) = capture.as_ref()
+                {
+                    capture.failed.store(true, Ordering::Relaxed);
+                }
+            },
+            None,
+        )
+    }
 }
 
 /// Average the portion of each source sample that overlaps an output sample.

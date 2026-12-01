@@ -255,6 +255,32 @@ async fn stream(
     }
 }
 
+pub async fn check_connection(
+    client: &Client,
+    endpoint: Endpoint,
+    streaming: bool,
+) -> Result<String, String> {
+    const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
+    if streaming {
+        let (tx, rx) = mpsc::channel(2);
+        let _ = tx.try_send(Frame::Audio(vec![0; FRAME_BYTES]));
+        let _ = tx.try_send(Frame::Eof);
+        timeout(PROBE_TIMEOUT, stream(&endpoint, rx, PROBE_TIMEOUT, &|_| {}))
+            .await
+            .map_err(|_| "Máy chủ VietASR phản hồi quá lâu.".to_owned())?
+            .map(|_| "Kết nối stream VietASR thành công.".to_owned())
+            .map_err(str::to_owned)
+    } else {
+        timeout(
+            PROBE_TIMEOUT,
+            protocol::batch(client, endpoint, vec![0; FRAME_BYTES * 4]),
+        )
+        .await
+        .map_err(|_| "Máy chủ nhận dạng phản hồi quá lâu.".to_owned())?
+        .map(|_| "Kết nối máy chủ nhận dạng thành công.".to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
