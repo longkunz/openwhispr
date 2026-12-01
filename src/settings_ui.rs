@@ -142,6 +142,8 @@ impl Editor {
                 self.capture = None;
             }
         }
+        ctx.layer_painter(egui::LayerId::background())
+            .rect_filled(ctx.content_rect(), 0, PAPER);
         egui::SidePanel::left("nav")
             .exact_width(226.0)
             .show_separator_line(false)
@@ -259,10 +261,16 @@ impl Editor {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let grab = ui.add_sized(
-                        [(ui.available_width() - 34.0).max(0.0), 26.0],
-                        egui::Label::new(RichText::new(self.page.title()).size(14.0).strong())
-                            .sense(egui::Sense::drag()),
+                    let (title, grab) = ui.allocate_exact_size(
+                        Vec2::new((ui.available_width() - 34.0).max(0.0), 26.0),
+                        egui::Sense::drag(),
+                    );
+                    ui.painter().text(
+                        title.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        self.page.title(),
+                        FontId::proportional(14.0),
+                        INK,
                     );
                     if grab.drag_started() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);

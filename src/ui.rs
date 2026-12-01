@@ -345,6 +345,9 @@ impl App {
     }
 
     fn open_settings(&mut self, ctx: &Context) {
+        if self.session.is_none() {
+            self.overlay.reset();
+        }
         if self.editor.is_none() {
             self.editor = Some(Editor::new(&self.settings, audio::microphones(), self.nav));
         } else {
@@ -683,7 +686,7 @@ impl eframe::App for App {
                     && self.tray.is_some(),
                 position: self.settings.position,
                 status: &self.status,
-                error: self.error,
+                error: self.error && self.editor.is_none(),
                 text: if self.session.is_some() {
                     &self.partial
                 } else {
