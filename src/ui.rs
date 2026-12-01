@@ -1,7 +1,7 @@
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool, mpsc as events},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use eframe::egui::{
@@ -67,7 +67,6 @@ pub struct App {
     status: String,
     error: bool,
     positioned: bool,
-    raise_at: Option<Instant>,
     preview_visible: bool,
 }
 
@@ -158,7 +157,6 @@ impl App {
             status,
             error: false,
             positioned: false,
-            raise_at: Some(Instant::now() + Duration::from_millis(200)),
             preview_visible: false,
         })
     }
@@ -368,16 +366,6 @@ impl App {
     }
 
     fn floating_window(&mut self, ctx: &Context) {
-        if let Some(at) = self.raise_at {
-            let remaining = at.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                // X11 window managers can ignore the request before mapping the window.
-                ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
-                self.raise_at = None;
-            } else {
-                ctx.request_repaint_after(remaining);
-            }
-        }
         let monitor = ctx.input(|input| input.viewport().monitor_size);
         if !self.positioned
             && let Some(size) = monitor
@@ -713,22 +701,13 @@ fn microphone_icon(ui: &Ui, center: egui::Pos2, recording: bool) {
 }
 
 fn paste_from_clipboard() -> bool {
-    let Ok(mut enigo) = Enigo::new(&enigo::Settings {
-        #[cfg(target_os = "macos")]
-        open_prompt_to_get_permissions: false,
-        ..Default::default()
-    }) else {
+    let Ok(mut enigo) = Enigo::new(&enigo::Settings::default()) else {
         return false;
     };
-    let modifier = if cfg!(target_os = "macos") {
-        Key::Meta
-    } else {
-        Key::Control
-    };
-    if enigo.key(modifier, Direction::Press).is_err() {
+    if enigo.key(Key::Control, Direction::Press).is_err() {
         return false;
     }
-    let sent = enigo.key(Key::Unicode('v'), Direction::Click);
-    let released = enigo.key(modifier, Direction::Release);
+    let sent = enigo.key(Key::V, Direction::Click);
+    let released = enigo.key(Key::Control, Direction::Release);
     sent.is_ok() && released.is_ok()
 }

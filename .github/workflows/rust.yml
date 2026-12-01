@@ -1,4 +1,4 @@
-name: Kiểm thử và đóng gói OpenWhispr
+name: Kiểm thử và đóng gói OpenWhispr cho Windows
 
 on:
   pull_request:
@@ -10,27 +10,11 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            package: Linux-x64
-            files: dist/*.deb
-          - os: windows-latest
-            package: Windows-x64
-            files: OpenWhispr-CaiDat.exe
-          - os: macos-latest
-            package: macOS
-            files: dist/*.zip
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Cài thư viện hệ thống
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev
 
       - name: Kiểm tra định dạng
         run: cargo fmt --check
@@ -41,12 +25,7 @@ jobs:
       - name: Chạy kiểm thử
         run: cargo test --locked
 
-      - name: Tạo gói Debian
-        if: runner.os == 'Linux'
-        run: ./packaging/linux.sh
-
       - name: Tạo bộ cài Windows
-        if: runner.os == 'Windows'
         run: |
           cargo build --locked --release
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
@@ -56,12 +35,8 @@ jobs:
           & $nsis packaging/windows.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Tạo gói macOS
-        if: runner.os == 'macOS'
-        run: ./packaging/macos.sh
-
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenWhispr-${{ matrix.package }}
-          path: ${{ matrix.files }}
+          name: OpenWhispr-Windows-x64
+          path: OpenWhispr-CaiDat.exe
           if-no-files-found: error

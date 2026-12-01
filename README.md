@@ -1,6 +1,6 @@
 # OpenWhispr
 
-Ứng dụng đọc chính tả tiếng Việt viết bằng Rust, với giao diện sáng. Cửa sổ nổi nằm trên các cửa sổ khác và có thể kéo đến vị trí thuận tiện.
+Ứng dụng đọc chính tả tiếng Việt dành cho Windows 10/11 x64, viết bằng Rust với giao diện sáng. Cửa sổ nổi nằm trên các cửa sổ khác và có thể kéo đến vị trí thuận tiện.
 
 - **Thu âm** bằng nút trên cửa sổ nổi hoặc phím tắt toàn cục `Ctrl+Shift+Space`. Trong phần **Cài đặt**, bạn có thể đổi tổ hợp phím hoặc bật chế độ giữ phím để nói.
 - **Nhận dạng tiếng nói** qua máy chủ tự lưu trữ. Mặc định ứng dụng dùng `https://stt.gehihi.dev/v1` và mô hình `vietasr`. Bạn có thể đổi máy chủ, mô hình, micrô và thêm tiêu đề HTTP, chẳng hạn `Authorization` hoặc `X-API-Key`.
@@ -11,17 +11,18 @@ Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong b�
 
 ## Cài đặt và biên dịch
 
-Cần Rust 1.88 trở lên. Có thể chạy `cargo run --locked` khi phát triển.
+Tải gói `OpenWhispr-Windows-x64` từ lần chạy GitHub Actions thành công, giải nén rồi mở `OpenWhispr-CaiDat.exe`. Bộ cài tiếng Việt cài ứng dụng cho người dùng hiện tại. [GitHub Actions](https://github.com/longkunz/openwhispr/actions/workflows/rust.yml)
 
-| Hệ điều hành | Đóng gói |
-| --- | --- |
-| Windows | Chạy `cargo build --locked --release` rồi chạy `makensis packaging/windows.nsi` với NSIS 3. Bộ cài tiếng Việt xuất ra `OpenWhispr-CaiDat.exe` và cài cho người dùng hiện tại. |
-| Debian / Ubuntu | Cài `build-essential`, `pkg-config`, `libasound2-dev` và `libxkbcommon-dev`, rồi chạy `./packaging/linux.sh`. Cài tệp trong `dist/` bằng `sudo apt install ./dist/<tên-tệp>.deb`. Cần phiên X11 hoặc XWayland. Phím tắt toàn cục và tự dán trên Linux nhắm tới ứng dụng X11. |
-| macOS | Chạy `./packaging/macos.sh` trên máy Mac có Xcode Command Line Tools. Mở `OpenWhispr.app` từ gói ZIP trong `dist/` và cấp quyền micrô. Tự dán cần thêm quyền Trợ năng của macOS. |
+Để biên dịch trên Windows x64, cài Rust 1.88 trở lên với bộ công cụ MSVC và NSIS 3. Chạy `cargo run --locked` khi phát triển hoặc tạo bộ cài bằng các lệnh sau.
+
+```powershell
+cargo build --locked --release
+makensis packaging/windows.nsi
+```
 
 ## Kiểm thử
 
-```sh
+```powershell
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

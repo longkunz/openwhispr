@@ -9,8 +9,8 @@ license = "MIT"
 arboard = { version = "3.6", default-features = false }
 cpal = "0.16"
 dirs = "6"
-eframe = { version = "0.33", default-features = false, features = ["glow", "x11"] }
-enigo = { version = "0.6", default-features = false, features = ["x11rb"] }
+eframe = { version = "0.33", default-features = false, features = ["glow"] }
+enigo = { version = "0.6", default-features = false }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 global-hotkey = "0.7"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots"] }
