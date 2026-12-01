@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 022
 
 cd "$(dirname "$0")/.."
 root=$(pwd)
@@ -9,6 +10,7 @@ dist=${1:-"$root/dist"}
 mkdir -p "$dist"
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
+chmod 755 "$staging"
 
 cargo build --locked --release
 install -Dm755 "${CARGO_TARGET_DIR:-target}/release/openwhispr" "$staging/usr/bin/openwhispr"
