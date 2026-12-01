@@ -1,0 +1,27 @@
+[package]
+name = "openwhispr"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+
+[dependencies]
+arboard = { version = "3.6", default-features = false }
+cpal = "0.16"
+dirs = "6"
+eframe = { version = "0.33", default-features = false, features = ["glow", "x11"] }
+enigo = { version = "0.6", default-features = false, features = ["x11rb"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+global-hotkey = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

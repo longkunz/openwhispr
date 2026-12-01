@@ -1,74 +1,34 @@
 # OpenWhispr
 
-A self-hosted desktop dictation app for macOS, Windows and Linux, forked from
-[OpenWhispr](https://github.com/OpenWhispr/openwhispr). This fork focuses on
-dictation, local Notes and audio transcription. Its UI is English.
+Ứng dụng đọc chính tả tiếng Việt viết bằng Rust, với giao diện sáng. Cửa sổ nổi nằm trên các cửa sổ khác và có thể kéo đến vị trí thuận tiện.
 
-## Development
+- **Thu âm** bằng nút trên cửa sổ nổi hoặc phím tắt toàn cục `Ctrl+Shift+Space`. Trong phần **Cài đặt**, bạn có thể đổi tổ hợp phím hoặc bật chế độ giữ phím để nói.
+- **Nhận dạng tiếng nói** qua máy chủ tự lưu trữ. Mặc định ứng dụng dùng `https://stt.gehihi.dev/v1` và mô hình `vietasr`. Bạn có thể đổi máy chủ, mô hình, micrô và thêm tiêu đề HTTP, chẳng hạn `Authorization` hoặc `X-API-Key`.
+- **Truyền trực tiếp** qua VietASR khi bật trong **Cài đặt**. Máy chủ nhận PCM16 mono 16 kHz qua WebSocket. Bản xem trước có thể thay đổi trong lúc nói. Khi kết thúc, ứng dụng dùng kết quả cuối của máy chủ. Nếu stream lỗi, ứng dụng gửi bản ghi WAV tới cùng máy chủ qua HTTP.
+- **Sao chép và dán** kết quả cuối. Ứng dụng sao chép kết quả vào bộ nhớ tạm. Nếu bật tự dán, hãy dùng phím tắt khi con trỏ đang ở nơi cần nhập văn bản.
 
-Use Node.js 24 (see [.nvmrc](.nvmrc)) and npm.
+Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong bộ nhớ và được gửi tới máy chủ đang cấu hình. Địa chỉ, mô hình, phím tắt và tiêu đề HTTP được lưu trong tệp `OpenWhispr Rust/cai-dat.json` thuộc thư mục cấu hình của người dùng. Giá trị các tiêu đề HTTP trong tệp này là văn bản thuần. Nếu đang dùng bản Electron, nhập lại các tùy chọn muốn giữ trong **Cài đặt**.
 
-```sh
-git clone https://github.com/longkunz/openwhispr.git
-cd openwhispr
-npm ci
-npm run dev
-```
+## Cài đặt và biên dịch
 
-The development command builds native helpers before launching Electron.
-Native compilation needs the platform's C/C++ tools; macOS helpers also need
-Xcode command-line tools. Build scripts print any missing platform requirements.
+Cần Rust 1.88 trở lên. Có thể chạy `cargo run --locked` khi phát triển.
 
-## Self-hosted transcription
+| Hệ điều hành | Đóng gói |
+| --- | --- |
+| Windows | Chạy `cargo build --locked --release` rồi chạy `makensis packaging/windows.nsi` với NSIS 3. Bộ cài tiếng Việt xuất ra `OpenWhispr-CaiDat.exe` và cài cho người dùng hiện tại. |
+| Debian / Ubuntu | Cài `build-essential`, `pkg-config`, `libasound2-dev` và `libxkbcommon-dev`, rồi chạy `./packaging/linux.sh`. Cài tệp trong `dist/` bằng `sudo apt install ./dist/<tên-tệp>.deb`. Cần phiên X11 hoặc XWayland. Phím tắt toàn cục và tự dán trên Linux nhắm tới ứng dụng X11. |
+| macOS | Chạy `./packaging/macos.sh` trên máy Mac có Xcode Command Line Tools. Mở `OpenWhispr.app` từ gói ZIP trong `dist/` và cấp quyền micrô. Tự dán cần thêm quyền Trợ năng của macOS. |
 
-New installations default to `https://stt.gehihi.dev/v1` and model `vietasr`.
-Existing saved endpoints and models take precedence. Configure your own server
-and any required headers in Settings → Speech. Review [.env.example](.env.example)
-for environment options; keep real credentials in local configuration.
-
-[VietASR streaming](docs/vietasr-streaming.md) describes the optional streaming
-switch, protocol and fallback behavior. Notes recording and audio uploads use
-batch transcription.
-
-## Checks and packaging
+## Kiểm thử
 
 ```sh
-npm run lint
-npm run typecheck
-npm test
-npm run build:renderer
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
-Use `npm run build:win`, `npm run build:mac` or `npm run build:linux` on the
-corresponding host for packaging. The Windows command produces an unsigned
-installer for personal use and disables publishing; no Azure signing credentials
-are required. Native platform acceptance is separate from renderer builds and
-mocked tests.
+Rust Anything 5.1.0 được dùng để phân tích bản Electron và đối chiếu URL WebSocket của bản Rust với hàm gốc. Các bài kiểm thử Rust dùng máy chủ cục bộ để kiểm tra thứ tự PCM/EOF, bản xem trước thay đổi, kết quả rỗng và gửi WAV khi mất stream. Giao thức nguồn được mô tả trong [VietASR v0.1.0](https://github.com/dangvansam/viet-asr/blob/v0.1.0/server/README.md#streaming--websocket).
 
-## Documentation
+## Giấy phép
 
-- [Dictation startup and bundle checks](docs/dictation-startup.md)
-- [VietASR streaming](docs/vietasr-streaming.md)
-- [Retained Orukeet adapter contract](docs/orukeet-streaming.md)
-- [Orukeet language routing](docs/orukeet-streaming-language.md)
-- [Model registry](model-registry/README.md)
-- [Dependency patches](patches/README.md)
-- [Contributing](.github/CONTRIBUTING.md)
-- [Security](SECURITY.md)
-
-The Orukeet documents describe retained adapter code and its backend requirements;
-they do not certify managed Cloud support in this self-hosted build.
-
-## Diagnostics and repository hygiene
-
-For verbose logs, launch Electron with `--log-level=debug` or set
-`OPENWHISPR_LOG_LEVEL=debug` in local configuration. Keep logs, benchmark captures
-and generated reports outside tracked source; redact credentials before sharing.
-
-`npm run clean` removes build output and **deletes the development transcription
-database**, including its SQLite sidecars. Use it only when you intend to reset
-that development data.
-
-## License
-
-[MIT](LICENSE). Upstream and third-party license notices remain with their assets.
+[MIT](LICENSE). Phông Noto Sans được nhúng với giấy phép [SIL OFL 1.1](assets/NotoSans-LICENSE.txt).
