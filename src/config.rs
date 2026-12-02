@@ -75,7 +75,7 @@ impl Default for Settings {
             streaming: false,
             live_preview: true,
             auto_paste: true,
-            keep_clipboard: false,
+            keep_clipboard: true,
             auto_hide: false,
             position: Position::Right,
             sound_cues: true,

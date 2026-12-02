@@ -1,4 +1,5 @@
-Unicode true
+﻿Unicode true
+SetFont "Segoe UI" 9
 RequestExecutionLevel user
 Name "OpenWhispr"
 InstallDir "$LOCALAPPDATA\Programs\OpenWhispr"

@@ -9,7 +9,7 @@ use std::{
 use eframe::egui::{Context, ViewportId};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{
-    Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
     System::{
         DataExchange::{
@@ -25,14 +25,15 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-            SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+            KEYEVENTF_UNICODE, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
         WindowsAndMessaging::{
-            GUITHREADINFO, GWL_EXSTYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
-            GetWindowThreadProcessId, MA_NOACTIVATE, MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL,
-            SetForegroundWindow, SetWindowLongPtrW, WA_INACTIVE, WM_ACTIVATE, WM_LBUTTONDOWN,
-            WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
+            GUITHREADINFO, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
+            GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, MA_NOACTIVATE,
+            MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+            SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE,
+            WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
         },
     },
 };
@@ -42,6 +43,7 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "OpenWhisprRust";
 const RESTORE_DELAY: Duration = Duration::from_millis(500);
 const MAX_CLIPBOARD_BYTES: usize = 32 * 1024 * 1024;
+pub const CLIPBOARD_BUSY: &str = "Bộ nhớ tạm đang được ứng dụng khác sử dụng.";
 
 pub fn icon() -> eframe::egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-48.png"))
@@ -52,6 +54,48 @@ pub fn window_handle(window: &impl HasWindowHandle) -> HWND {
     match window.window_handle().map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
         _ => ptr::null_mut(),
+    }
+}
+
+pub struct WindowDrag {
+    cursor: POINT,
+    window: RECT,
+}
+
+impl WindowDrag {
+    pub fn begin(hwnd: HWND, movement: eframe::egui::Vec2) -> Option<Self> {
+        let mut cursor = POINT::default();
+        let mut window = RECT::default();
+        // SAFETY: Both outputs point to initialized structures on this UI thread.
+        if unsafe { GetCursorPos(&mut cursor) == 0 || GetWindowRect(hwnd, &mut window) == 0 } {
+            return None;
+        }
+        cursor.x -= movement.x.round() as i32;
+        cursor.y -= movement.y.round() as i32;
+        Some(Self { cursor, window })
+    }
+
+    pub fn move_window(&self, hwnd: HWND) -> Option<eframe::egui::Pos2> {
+        let mut cursor = POINT::default();
+        // SAFETY: The output pointer lives through the call. Moving the live root HWND
+        // with SWP_NOACTIVATE keeps the keyboard in the external editor.
+        unsafe {
+            if GetCursorPos(&mut cursor) == 0 {
+                return None;
+            }
+            let x = self.window.left + cursor.x - self.cursor.x;
+            let y = self.window.top + cursor.y - self.cursor.y;
+            (SetWindowPos(
+                hwnd,
+                ptr::null_mut(),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            ) != 0)
+                .then(|| eframe::egui::pos2(x as f32, y as f32))
+        }
     }
 }
 
@@ -236,7 +280,30 @@ fn ctrl_v() -> bool {
         input(VK_V, KEYEVENTF_KEYUP),
         input(VK_CONTROL, KEYEVENTF_KEYUP),
     ];
-    // SAFETY: SendInput reads this array of initialized INPUT structures synchronously.
+    send_input(&inputs)
+}
+
+fn type_unicode(text: &str) -> bool {
+    let inputs: Vec<_> = text
+        .encode_utf16()
+        .flat_map(|code_unit| {
+            [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: code_unit,
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            })
+        })
+        .collect();
+    send_input(&inputs)
+}
+
+fn send_input(inputs: &[INPUT]) -> bool {
+    // SAFETY: SendInput reads this slice of initialized INPUT structures synchronously.
     unsafe {
         SendInput(
             inputs.len() as u32,
@@ -348,7 +415,7 @@ impl OpenClipboardGuard {
     fn open(hwnd: HWND) -> Result<Self, &'static str> {
         // SAFETY: The caller supplies our live window handle. Drop closes the clipboard.
         if unsafe { OpenClipboard(hwnd) } == 0 {
-            return Err("Bộ nhớ tạm đang được ứng dụng khác sử dụng.");
+            return Err(CLIPBOARD_BUSY);
         }
         Ok(Self)
     }
@@ -483,7 +550,7 @@ impl Clipboard {
         keep: bool,
     ) -> Result<bool, &'static str> {
         if !self.restore(true)? {
-            return Err("Đang khôi phục bộ nhớ tạm. Hãy thử lại.");
+            return Err(CLIPBOARD_BUSY);
         }
         let paste = !modifiers_held()
             && target.is_some_and(|target| target.restore_from_overlay(self.hwnd));
@@ -493,7 +560,20 @@ impl Clipboard {
 
         let clipboard = OpenClipboardGuard::open(self.hwnd)?;
         let original = if paste && !keep {
-            Some(clipboard.snapshot()?)
+            match clipboard.snapshot() {
+                Ok(original) => Some(original),
+                Err(error) => {
+                    drop(clipboard);
+                    return if target.is_some_and(PasteTarget::is_foreground)
+                        && !modifiers_held()
+                        && type_unicode(text)
+                    {
+                        Ok(true)
+                    } else {
+                        Err(error)
+                    };
+                }
+            }
         } else {
             None
         };

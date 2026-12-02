@@ -46,6 +46,7 @@ pub fn apply_style(ctx: &Context) {
     }
     ctx.set_visuals(visuals);
     ctx.style_mut(|style| {
+        style.spacing.scroll = egui::style::ScrollStyle::solid();
         style.spacing.item_spacing = Vec2::new(9.0, 8.0);
         style.spacing.button_padding = Vec2::new(11.0, 4.0);
         style.spacing.interact_size.y = 30.0;
@@ -438,7 +439,7 @@ impl Editor {
             row(
                 ui,
                 "Giữ bản chép lời trong bộ nhớ tạm",
-                "Giữ kết quả để bạn có thể dán lại bằng Ctrl + V.",
+                "Tự sao chép kết quả để bạn có thể dán lại bằng Ctrl + V.",
                 |ui| {
                     toggle(
                         ui,

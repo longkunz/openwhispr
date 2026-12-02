@@ -6,7 +6,7 @@
 - **Mở cài đặt** từ biểu tượng OpenWhispr ở khay hệ thống hoặc bằng cách nhấp phải vào biểu tượng nổi. Trang **Chung** có vị trí biểu tượng, tự ẩn, âm báo, khởi động khi đăng nhập và lựa chọn micrô.
 - **Nhận dạng tiếng nói** qua máy chủ tự lưu trữ. Mặc định ứng dụng dùng `https://stt.gehihi.dev/v1` và mô hình `vietasr`. Bạn có thể đổi máy chủ, mô hình, micrô và thêm tiêu đề HTTP, chẳng hạn `Authorization` hoặc `X-API-Key`.
 - **Truyền trực tiếp** qua VietASR khi bật trong **Cài đặt**. Máy chủ nhận PCM16 mono 16 kHz qua WebSocket. Bản xem trước có thể thay đổi trong lúc nói. Khi kết thúc, ứng dụng dùng kết quả cuối của máy chủ. Nếu stream lỗi, ứng dụng gửi bản ghi WAV tới cùng máy chủ qua HTTP.
-- **Bộ nhớ tạm** có hai lựa chọn riêng. Bật **Tự động dán** để chèn bản chép lời vào cửa sổ đang nhập liệu. Bật **Giữ bản chép lời trong bộ nhớ tạm** để dán lại kết quả. Khi chỉ bật tự động dán, OpenWhispr khôi phục bộ nhớ tạm sau khi dán và tôn trọng nội dung mới bạn sao chép.
+- **Bộ nhớ tạm** có hai lựa chọn riêng, cùng bật theo mặc định. **Tự động dán** chèn bản chép lời vào ô nhập đang dùng. **Giữ bản chép lời trong bộ nhớ tạm** lưu kết quả để dán lại bằng Ctrl + V. Khi chỉ bật tự động dán, OpenWhispr khôi phục bộ nhớ tạm sau khi dán và tôn trọng nội dung mới bạn sao chép.
 
 Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong bộ nhớ và được gửi tới máy chủ đang cấu hình. Địa chỉ, mô hình, phím tắt và tiêu đề HTTP được lưu trong tệp `OpenWhispr Rust/cai-dat.json` thuộc thư mục cấu hình của người dùng. Giá trị các tiêu đề HTTP trong tệp này là văn bản thuần. Nếu đang dùng bản Electron, nhập lại các tùy chọn muốn giữ trong **Cài đặt**.
 

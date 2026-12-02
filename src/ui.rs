@@ -489,10 +489,14 @@ impl App {
             ctx.request_repaint_after_for(Duration::from_millis(20), ViewportId::ROOT);
             return;
         }
-        let delivery = self.deliveries.pop_front().expect("Delivery present");
         let result = self
             .clipboard
             .copy(&delivery.text, delivery.target, delivery.keep);
+        if result == Err(platform::CLIPBOARD_BUSY) && delivery.until > Instant::now() {
+            ctx.request_repaint_after_for(Duration::from_millis(30), ViewportId::ROOT);
+            return;
+        }
+        let delivery = self.deliveries.pop_front().expect("Delivery present");
         self.clipboard.poll(ctx);
         if !self.deliveries.is_empty() {
             ctx.request_repaint_of(ViewportId::ROOT);

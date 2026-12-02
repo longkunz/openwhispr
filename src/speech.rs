@@ -10,12 +10,14 @@ use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use serde::Deserialize;
 use tokio::{
+    net::TcpStream,
     sync::{mpsc, oneshot},
     time::{Instant, timeout, timeout_at},
 };
 use tokio_tungstenite::tungstenite::{
     Message, client::IntoClientRequest, protocol::WebSocketConfig,
 };
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::{
     audio::CAPTURE_ERROR,
@@ -170,7 +172,12 @@ fn reply(
 ) -> Result<Reply, &'static str> {
     match message {
         Some(Ok(Message::Text(text))) => {
-            serde_json::from_str(&text).map_err(|_| "Máy chủ gửi thông điệp không hợp lệ.")
+            let invalid = "Máy chủ gửi thông điệp truyền trực tiếp không hợp lệ.";
+            let payload: serde_json::Value = serde_json::from_str(&text).map_err(|_| invalid)?;
+            if payload.is_object() && payload.get("type").is_none() {
+                return Ok(Reply::Other);
+            }
+            serde_json::from_value(payload).map_err(|_| invalid)
         }
         Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(Reply::Other),
         Some(Ok(Message::Binary(_))) => Err("Máy chủ gửi phản hồi nhị phân không hợp lệ."),
@@ -178,12 +185,10 @@ fn reply(
     }
 }
 
-async fn stream(
+async fn connect_stream(
     endpoint: &Endpoint,
-    mut frames: mpsc::Receiver<Frame>,
     deadline: Duration,
-    notify: &impl Fn(Event),
-) -> Result<String, &'static str> {
+) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, &'static str> {
     let mut request = endpoint
         .stream
         .as_str()
@@ -197,7 +202,7 @@ async fn stream(
         .max_message_size(Some(256 * 1024))
         .max_frame_size(Some(256 * 1024));
 
-    let mut socket = timeout(deadline, async {
+    timeout(deadline, async {
         let (mut socket, _) =
             tokio_tungstenite::connect_async_with_config(request, Some(config), true)
                 .await
@@ -216,7 +221,16 @@ async fn stream(
         }
     })
     .await
-    .map_err(|_| "Máy chủ truyền trực tiếp chưa sẵn sàng.")??;
+    .map_err(|_| "Máy chủ truyền trực tiếp chưa sẵn sàng.")?
+}
+
+async fn stream(
+    endpoint: &Endpoint,
+    mut frames: mpsc::Receiver<Frame>,
+    deadline: Duration,
+    notify: &impl Fn(Event),
+) -> Result<String, &'static str> {
+    let mut socket = connect_stream(endpoint, deadline).await?;
 
     let mut final_deadline = None;
     loop {
@@ -261,23 +275,31 @@ pub async fn check_connection(
     streaming: bool,
 ) -> Result<String, String> {
     const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
-    if streaming {
-        let (tx, rx) = mpsc::channel(2);
-        let _ = tx.try_send(Frame::Audio(vec![0; FRAME_BYTES]));
-        let _ = tx.try_send(Frame::Eof);
-        timeout(PROBE_TIMEOUT, stream(&endpoint, rx, PROBE_TIMEOUT, &|_| {}))
-            .await
-            .map_err(|_| "Máy chủ VietASR phản hồi quá lâu.".to_owned())?
-            .map(|_| "Kết nối stream VietASR thành công.".to_owned())
-            .map_err(str::to_owned)
-    } else {
-        timeout(
-            PROBE_TIMEOUT,
-            protocol::batch(client, endpoint, vec![0; FRAME_BYTES * 4]),
-        )
+    let http = async {
+        timeout(PROBE_TIMEOUT, async {
+            match protocol::check_models(client, &endpoint).await {
+                Ok(true) => Ok("API HTTP phản hồi và có mô hình đã chọn."),
+                Ok(false) => Ok("API HTTP phản hồi. Danh sách chưa có mô hình đã chọn."),
+                Err(models_error) => {
+                    protocol::batch(client, endpoint.clone(), vec![0; FRAME_BYTES * 4])
+                        .await
+                        .map(|_| "Máy chủ HTTP đã nhận và xử lý bản ghi thử.")
+                        .map_err(|batch_error| format!("{models_error} {batch_error}"))
+                }
+            }
+        })
         .await
-        .map_err(|_| "Máy chủ nhận dạng phản hồi quá lâu.".to_owned())?
-        .map(|_| "Kết nối máy chủ nhận dạng thành công.".to_owned())
+        .map_err(|_| "API HTTP phản hồi quá lâu.".to_owned())?
+    };
+    if !streaming {
+        return http.await.map(str::to_owned);
+    }
+    let (http, socket) = tokio::join!(http, connect_stream(&endpoint, PROBE_TIMEOUT));
+    match (http, socket) {
+        (Ok(http), Ok(_)) => Ok(format!("{http}\nTruyền trực tiếp VietASR đã sẵn sàng.")),
+        (Ok(http), Err(stream)) => Ok(format!("{http}\nTruyền trực tiếp chưa sẵn sàng. {stream}")),
+        (Err(http), Ok(_)) => Ok(format!("Truyền trực tiếp VietASR đã sẵn sàng.\n{http}")),
+        (Err(http), Err(stream)) => Err(format!("{http}\n{stream}")),
     }
 }
 
@@ -343,6 +365,10 @@ mod tests {
         .await
         .unwrap();
         socket
+            .send(r#"{"service":"vietasr","version":"0.1.0"}"#.into())
+            .await
+            .unwrap();
+        socket
             .send(r#"{"type":"ready","sample_rate":16000,"encoding":"pcm_s16le"}"#.into())
             .await
             .unwrap();
@@ -364,6 +390,49 @@ mod tests {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reports_http_models_even_when_stream_sends_an_invalid_response() {
+        timeout(Duration::from_secs(4), async {
+            let (models, mut endpoint) = mock_listener().await;
+            let (stream, stream_endpoint) = mock_listener().await;
+            endpoint.stream = stream_endpoint.stream;
+            let http = async {
+                let (mut connection, _) = models.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(connection.read_u8().await.unwrap());
+                }
+                let request = String::from_utf8(request).unwrap().to_lowercase();
+                assert!(request.starts_with("get /gateway/v1/models http/1.1"));
+                assert!(request.contains("x-api-key: test-secret"));
+                let body = r#"{"object":"list","data":[{"id":"vietasr"}]}"#;
+                connection
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            };
+            let ws = async {
+                let (connection, _) = stream.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(connection).await.unwrap();
+                socket.send("not a VietASR message".into()).await.unwrap();
+            };
+            let client = client();
+            let ((), (), result) =
+                tokio::join!(http, ws, check_connection(&client, endpoint, true));
+            let message = result.unwrap();
+            assert!(message.contains("API HTTP phản hồi và có mô hình đã chọn."));
+            assert!(message.contains("Truyền trực tiếp chưa sẵn sàng."));
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

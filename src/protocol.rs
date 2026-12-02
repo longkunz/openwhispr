@@ -13,8 +13,10 @@ use crate::config::Header;
 pub const SAMPLE_RATE: u32 = 16_000;
 pub const NET_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(Clone)]
 pub struct Endpoint {
     pub batch: Url,
+    pub models: Url,
     pub stream: Url,
     pub model: String,
     pub headers: HeaderMap,
@@ -58,6 +60,8 @@ impl Endpoint {
         let stream_path = format!("{prefix}/stream");
         let mut batch = url.clone();
         batch.set_path(&batch_path);
+        let mut models = url.clone();
+        models.set_path(&format!("{prefix}/models"));
 
         url.set_path(&stream_path);
         let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
@@ -92,6 +96,7 @@ impl Endpoint {
         }
         Ok(Self {
             batch,
+            models,
             stream: url,
             model: model.into(),
             headers: request_headers(headers)?,
@@ -206,6 +211,36 @@ pub async fn batch(client: &Client, endpoint: Endpoint, pcm: Vec<u8>) -> Result<
         .await
         .map(|response| response.text)
         .map_err(|_| "Máy chủ trả về kết quả không hợp lệ.".into())
+}
+
+pub async fn check_models(client: &Client, endpoint: &Endpoint) -> Result<bool, String> {
+    #[derive(Deserialize)]
+    struct Model {
+        id: String,
+    }
+
+    #[derive(Deserialize)]
+    struct ModelList {
+        data: Vec<Model>,
+    }
+
+    let response = client
+        .get(endpoint.models.clone())
+        .headers(endpoint.headers.clone())
+        .send()
+        .await
+        .map_err(|_| "Không kết nối được với API danh sách mô hình.".to_owned())?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "API danh sách mô hình trả về HTTP {}.",
+            response.status().as_u16()
+        ));
+    }
+    let list: ModelList = response
+        .json()
+        .await
+        .map_err(|_| "API trả về danh sách mô hình không hợp lệ.".to_owned())?;
+    Ok(list.data.iter().any(|model| model.id == endpoint.model))
 }
 
 #[cfg(test)]

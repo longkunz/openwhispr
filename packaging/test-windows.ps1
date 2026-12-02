@@ -43,10 +43,25 @@ public static class InstallerWindow
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, StringBuilder text);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    delegate bool ChildWindow(IntPtr window, IntPtr param);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildWindow callback, IntPtr param);
+
+    public static bool HasLabel(IntPtr window, string label)
+    {
+        bool found = false;
+        EnumChildWindows(window, (child, param) =>
+        {
+            var text = new StringBuilder(128);
+            SendMessage(child, 0x000D, (IntPtr)128, text);
+            found = text.ToString().Normalize().Replace("&", "") == label;
+            return !found;
+        }, IntPtr.Zero);
+        return found;
+    }
 }
 '@
 
-function Click-InstallerButton($Process, [string]$Label) {
+function Click-InstallerButton($Process, [string]$Label, [string]$ExpectedLabel) {
     $limit = [DateTime]::UtcNow.AddSeconds(30)
     do {
         $Process.Refresh()
@@ -57,6 +72,9 @@ function Click-InstallerButton($Process, [string]$Label) {
             $text = [Text.StringBuilder]::new(128)
             [void][InstallerWindow]::SendMessage($button, 0x000D, [IntPtr]128, $text)
             if ($text.ToString().Normalize().Replace('&', '') -eq $Label) {
+                if ($ExpectedLabel -and ![InstallerWindow]::HasLabel($window, $ExpectedLabel)) {
+                    throw "Bộ cài hiển thị sai nhãn $ExpectedLabel."
+                }
                 if (-not [InstallerWindow]::PostMessage($window, 0x0111, [IntPtr]1, $button)) {
                     throw "Không gửi được lệnh bấm nút $Label."
                 }
@@ -84,7 +102,7 @@ function Assert-Started([string]$From) {
 $process = Start-Process -FilePath $setup -ArgumentList "/D=$installed" -PassThru
 try {
     Click-InstallerButton $process 'Cài đặt'
-    Click-InstallerButton $process 'Hoàn thành'
+    Click-InstallerButton $process 'Hoàn thành' 'Mở OpenWhispr'
     if (!$process.WaitForExit(15000) -or $process.ExitCode -ne 0) { throw 'Bộ cài kết thúc với lỗi.' }
     Assert-Started 'màn hình hoàn tất'
 
