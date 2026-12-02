@@ -186,8 +186,11 @@ impl App {
             .err();
         let (send, tray_events) = mpsc::channel();
         let tray = tray::create(ctx, platform::icon(), send);
-        let start_background = std::env::args_os().any(|arg| arg == "--background");
-        let open = (!settings.start_minimized && !start_background)
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let start_background = args.iter().any(|arg| arg == "--background");
+        let show_settings = args.iter().any(|arg| arg == "--show-settings");
+        let open = show_settings
+            || (!settings.start_minimized && !start_background)
             || (settings.auto_hide && hotkeys.installed.is_empty() && tray.is_none())
             || load_error.is_some();
         let editor = open.then(|| {

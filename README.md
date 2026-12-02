@@ -12,7 +12,7 @@ Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong b�
 
 ## Cài đặt và biên dịch
 
-Tải gói `OpenWhispr-Windows-x64` từ lần chạy GitHub Actions thành công, giải nén rồi mở `OpenWhispr-CaiDat.exe`. Bộ cài tiếng Việt cài ứng dụng cho người dùng hiện tại. [GitHub Actions](https://github.com/longkunz/openwhispr/actions/workflows/rust.yml)
+Tải gói `OpenWhispr-Windows-x64` từ lần chạy GitHub Actions thành công, giải nén rồi mở `OpenWhispr-CaiDat.exe`. Giữ tùy chọn **Mở OpenWhispr** trên màn hình cuối để chạy ngay. Bạn cũng có thể mở **OpenWhispr** từ menu Start. [GitHub Actions](https://github.com/longkunz/openwhispr/actions/workflows/rust.yml)
 
 Để biên dịch trên Windows x64, cài Rust 1.88 trở lên với bộ công cụ MSVC và NSIS 3. Chạy `cargo run --locked` khi phát triển hoặc tạo bộ cài bằng các lệnh sau.
 

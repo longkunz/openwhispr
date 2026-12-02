@@ -29,7 +29,7 @@ use windows_sys::Win32::{
         Shell::ShellExecuteW,
         WindowsAndMessaging::{
             GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
-            SW_SHOWNORMAL, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+            MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL, SetWindowLongPtrW, WS_EX_NOACTIVATE,
         },
     },
 };
@@ -137,6 +137,20 @@ pub fn cue(recording: bool) {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
+}
+
+pub fn show_startup_error(error: &impl std::fmt::Display) {
+    let message = format!("Không mở được cửa sổ OpenWhispr.\n\nChi tiết kỹ thuật\n{error}");
+    eprintln!("{message}");
+    // SAFETY: The dialog reads these NUL-terminated strings during the call.
+    unsafe {
+        MessageBoxW(
+            ptr::null_mut(),
+            wide(&message).as_ptr(),
+            wide("OpenWhispr").as_ptr(),
+            MB_ICONERROR,
+        );
+    }
 }
 
 pub fn microphone_privacy() {

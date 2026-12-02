@@ -18,6 +18,10 @@ OutFile "${OUTPUT}"
 !define MUI_UNICON "..\assets\icon.ico"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "Mở OpenWhispr"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchOpenWhispr
+!insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
@@ -29,7 +33,17 @@ Section "OpenWhispr"
   File "..\LICENSE"
   File "..\assets\NotoSans-LICENSE.txt"
   WriteUninstaller "$INSTDIR\GoCaiDat.exe"
-  CreateShortcut "$SMPROGRAMS\OpenWhispr.lnk" "$INSTDIR\OpenWhispr.exe"
+
+  ClearErrors
+  CreateDirectory "$SMPROGRAMS\OpenWhispr"
+  CreateShortcut "$SMPROGRAMS\OpenWhispr\OpenWhispr.lnk" "$INSTDIR\OpenWhispr.exe" "--show-settings" "$INSTDIR\OpenWhispr.exe" 0
+  IfErrors 0 start_menu_created
+    DetailPrint "Không tạo được lối tắt OpenWhispr trong menu Start."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Không tạo được lối tắt trong menu Start. Bạn có thể mở ứng dụng tại $INSTDIR\OpenWhispr.exe." /SD IDOK
+    Goto start_menu_done
+  start_menu_created:
+    System::Call 'shell32::SHChangeNotify(i 0x1000, i 5, w "$SMPROGRAMS", p 0)'
+  start_menu_done:
   WriteRegStr HKCU "Software\OpenWhisprRust" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWhisprRust" "DisplayName" "OpenWhispr"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWhisprRust" "UninstallString" '"$INSTDIR\GoCaiDat.exe"'
@@ -38,9 +52,21 @@ Section "OpenWhispr"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWhisprRust" "NoRepair" 1
 SectionEnd
 
+Function LaunchOpenWhispr
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  Exec "$\"$INSTDIR\OpenWhispr.exe$\" --show-settings"
+  IfErrors 0 done
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Không mở được OpenWhispr. Hãy thử mở từ menu Start."
+  done:
+FunctionEnd
+
 Section "Uninstall"
   SetShellVarContext current
+  Delete "$SMPROGRAMS\OpenWhispr\OpenWhispr.lnk"
+  RMDir "$SMPROGRAMS\OpenWhispr"
   Delete "$SMPROGRAMS\OpenWhispr.lnk"
+  System::Call 'shell32::SHChangeNotify(i 0x1000, i 5, w "$SMPROGRAMS", p 0)'
   Delete "$INSTDIR\OpenWhispr.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NotoSans-LICENSE.txt"

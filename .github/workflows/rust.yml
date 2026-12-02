@@ -35,6 +35,9 @@ jobs:
           & $nsis packaging/windows.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Kiểm thử mở ứng dụng và lối tắt Start
+        run: .\packaging\test-windows.ps1 -Nsis "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+
       - uses: actions/upload-artifact@v4
         with:
           name: OpenWhispr-Windows-x64

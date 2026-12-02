@@ -12,9 +12,11 @@ mod speech;
 mod tray;
 mod ui;
 
+use std::process::ExitCode;
+
 use eframe::egui;
 
-fn main() {
+fn main() -> ExitCode {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("OpenWhispr")
@@ -28,13 +30,15 @@ fn main() {
             .with_taskbar(false),
         ..Default::default()
     };
-    if eframe::run_native(
+    match eframe::run_native(
         "OpenWhispr",
         options,
         Box::new(|cc| Ok(Box::new(ui::App::new(cc)?))),
-    )
-    .is_err()
-    {
-        eprintln!("Không mở được cửa sổ OpenWhispr.");
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            platform::show_startup_error(&error);
+            ExitCode::FAILURE
+        }
     }
 }
