@@ -1,0 +1,47 @@
+name: Kiểm thử và đóng gói OpenWhispr cho Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kiểm tra định dạng
+        run: cargo fmt --check
+
+      - name: Kiểm tra mã Rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Chạy kiểm thử
+        env:
+          OPENWHISPR_TEST_BROWSER: "1"
+        run: cargo test --locked
+
+      - name: Tạo bộ cài Windows
+        run: |
+          cargo build --locked --release
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) {
+            choco install nsis --yes --no-progress
+          }
+          & $nsis packaging/windows.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Kiểm thử mở ứng dụng và lối tắt Start
+        run: .\packaging\test-windows.ps1 -Nsis "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenWhispr-Windows-x64
+          path: OpenWhispr-CaiDat.exe
+          if-no-files-found: error
