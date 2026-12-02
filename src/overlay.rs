@@ -281,12 +281,13 @@ impl Overlay {
                     self.bars.rotate_left(1);
                     self.bars[BAR_COUNT - 1] = (view.level * 8.0).clamp(0.0, 1.0).powf(0.75);
                     for (index, level) in self.bars.iter().enumerate() {
-                        let h = 4.0 + 18.0 * level;
-                        let center = pos2(pill.left() + 37.0 + index as f32 * 4.5, pill.center().y);
-                        ui.painter().rect_filled(
-                            Rect::from_center_size(center, vec2(2.0, h)),
-                            2,
-                            INK,
+                        let half_height = 2.0 + 9.0 * level;
+                        let x = pill.left() + 37.0 + index as f32 * 4.5;
+                        let y = pill.center().y;
+                        ui.painter().vline(
+                            x,
+                            (y - half_height)..=(y + half_height),
+                            Stroke::new(2.0_f32, INK),
                         );
                     }
                     ctx.request_repaint_after(Duration::from_millis(45));
