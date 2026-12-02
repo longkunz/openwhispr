@@ -18,6 +18,7 @@ use crate::{
     hotkeys,
     media::Media,
     overlay::{self, Overlay},
+    paste_focus::{PasteDestination, TextInputChecker},
     platform::{self, Clipboard, OverlayInput, PasteTarget},
     protocol::NET_TIMEOUT,
     settings_ui::{self, Action, Editor, Page},
@@ -35,7 +36,7 @@ struct Session {
     hold: bool,
     show_preview: bool,
     auto_paste: bool,
-    target: Option<PasteTarget>,
+    destination: PasteDestination,
     keep: bool,
     fallback: bool,
 }
@@ -48,7 +49,7 @@ impl Drop for Session {
 
 struct Delivery {
     text: String,
-    target: Option<PasteTarget>,
+    destination: PasteDestination,
     auto_paste: bool,
     keep: bool,
     clipboard_sequence: Option<u32>,
@@ -79,6 +80,7 @@ pub struct App {
     warm_until: Option<Instant>,
     media: Media,
     clipboard: Clipboard,
+    input_checker: TextInputChecker,
     delivery: Option<Delivery>,
     probe: Option<mpsc::Receiver<Result<String, String>>>,
     partial: String,
@@ -210,6 +212,7 @@ impl App {
             warm_until: None,
             media: Media::default(),
             clipboard: Clipboard::new(hwnd),
+            input_checker: TextInputChecker::default(),
             delivery: None,
             probe: None,
             partial: String::new(),
@@ -257,6 +260,10 @@ impl App {
         self.overlay.reset();
         self.status = "Đang thu âm…".into();
         self.error = false;
+        let mut destination = PasteDestination::default();
+        if self.settings.auto_paste {
+            destination.capture(target, &mut self.input_checker);
+        }
         self.session = Some(Session {
             stop: Some(request_stop),
             task,
@@ -265,7 +272,7 @@ impl App {
             hold: self.settings.hold_to_talk,
             show_preview: streaming && self.settings.live_preview,
             auto_paste: self.settings.auto_paste,
-            target: target.filter(|_| self.settings.auto_paste),
+            destination,
             keep: self.settings.keep_clipboard,
             fallback: false,
         });
@@ -305,8 +312,8 @@ impl App {
         if let Some(session) = &mut self.session
             && let Some(stop) = session.stop.take()
         {
-            if session.auto_paste && session.target.is_none() {
-                session.target = target;
+            if session.auto_paste {
+                session.destination.capture(target, &mut self.input_checker);
             }
             self.status = if session.fallback {
                 "Đang gửi bản ghi…"
@@ -424,7 +431,7 @@ impl App {
                     .into();
                 }
                 Ok(Event::Complete(result)) => {
-                    let target = session.target;
+                    let destination = std::mem::take(&mut session.destination);
                     let auto_paste = session.auto_paste;
                     let keep = session.keep;
                     if self.recording() {
@@ -444,7 +451,7 @@ impl App {
                             }
                             self.delivery = Some(Delivery {
                                 text,
-                                target,
+                                destination,
                                 auto_paste,
                                 keep,
                                 clipboard_sequence: None,
@@ -511,18 +518,10 @@ impl App {
             && !platform::modifiers_held()
             && !platform::mouse_button_held()
         {
-            // Once a target is set, wait for that input instead of following focus
-            // into the next app. A session with no target can accept a new caret.
-            match delivery.target {
-                Some(target) => Some(target).filter(|target| target.is_foreground()),
-                None => PasteTarget::editable_foreground(),
-            }
+            delivery.destination.focused(&mut self.input_checker)
         } else {
             None
         };
-        if target.is_some() && delivery.target.is_none() {
-            delivery.target = target;
-        }
         let mut pasted = false;
         if let Some(sequence) = delivery.clipboard_sequence {
             if let Some(target) = target {

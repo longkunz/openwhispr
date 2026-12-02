@@ -5,6 +5,7 @@ mod config;
 mod hotkeys;
 mod media;
 mod overlay;
+mod paste_focus;
 mod platform;
 mod protocol;
 mod settings_ui;

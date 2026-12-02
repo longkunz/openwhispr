@@ -252,8 +252,17 @@ impl PasteTarget {
         })
     }
 
-    pub fn editable_foreground() -> Option<Self> {
-        Self::foreground().filter(|target| target.has_caret)
+    pub fn has_native_caret(self) -> bool {
+        self.has_caret
+    }
+
+    pub fn identity(self) -> (usize, usize, u32, u32) {
+        (
+            self.window as usize,
+            self.focus as usize,
+            self.process,
+            self.thread,
+        )
     }
 
     pub fn is_foreground(self) -> bool {
