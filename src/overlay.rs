@@ -56,7 +56,6 @@ pub struct View<'a> {
     pub text: &'a str,
     pub finished: bool,
     pub level: f32,
-    pub hotkey: &'a str,
 }
 
 impl Default for Overlay {
@@ -222,12 +221,12 @@ impl Overlay {
                 }
 
                 let pill = pill_rect(bounds, view.position, view.recording);
-                let hint = if view.recording {
-                    "Dừng và chép lời".into()
+                let label = if view.recording {
+                    "Dừng và chép lời"
                 } else if view.processing {
-                    view.status.into()
+                    view.status
                 } else {
-                    format!("Bắt đầu ghi âm · {}", view.hotkey)
+                    "Bắt đầu ghi âm"
                 };
                 let hit = ui
                     .interact(pill, ui.id().with("pill"), Sense::click_and_drag())
@@ -235,8 +234,11 @@ impl Overlay {
                         egui::CursorIcon::Progress
                     } else {
                         egui::CursorIcon::PointingHand
-                    })
-                    .on_hover_text(format!("{hint}\nNhấp phải để mở menu."));
+                    });
+                // A tooltip can cover the entire compact viewport, including its buttons.
+                hit.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, !view.processing, label)
+                });
                 if hit.drag_started() && !card && !self.menu {
                     ctx.send_viewport_cmd(ViewportCommand::StartDrag);
                 } else if hit.secondary_clicked() {
@@ -310,7 +312,10 @@ impl Overlay {
                     );
                     let hit = ui
                         .interact(button, ui.id().with("last-text"), Sense::click())
-                        .on_hover_text("Mở bản chép lời");
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    hit.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Mở bản chép lời")
+                    });
                     ui.painter().rect(
                         button,
                         15,

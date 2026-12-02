@@ -656,7 +656,6 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         let recording = self.recording();
-        let primary = self.settings.hotkey.split(',').next().unwrap_or_default();
         let action = self.overlay.show(
             ctx,
             self.hwnd,
@@ -676,7 +675,6 @@ impl eframe::App for App {
                 },
                 finished: self.session.is_none() && !self.last_text.is_empty(),
                 level: self.recorder.level(),
-                hotkey: &hotkeys::display(primary),
             },
         );
         match action {
