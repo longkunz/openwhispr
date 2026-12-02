@@ -5,21 +5,27 @@ use std::{
 };
 
 use windows::Win32::{
-    Foundation::HWND,
-    System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize,
+    Foundation::{HWND, POINT},
+    System::{
+        Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            CoUninitialize,
+        },
+        Variant::{VARIANT, VT_I4, VT_UI4, VariantClear},
     },
     UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextEditPattern,
-        IUIAutomationValuePattern, UIA_EditControlTypeId, UIA_TextEditPatternId,
-        UIA_ValuePatternId,
+        AccessibleObjectFromPoint, CUIAutomation, IUIAutomation, IUIAutomationElement,
+        IUIAutomationTextEditPattern, IUIAutomationValuePattern, ROLE_SYSTEM_TEXT,
+        UIA_EditControlTypeId, UIA_TextEditPatternId, UIA_ValuePatternId,
     },
 };
 
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::IsWindowEnabled,
-    WindowsAndMessaging::{ES_PASSWORD, ES_READONLY, GWL_STYLE, GetWindowLongPtrW},
+    WindowsAndMessaging::{
+        ES_PASSWORD, ES_READONLY, GA_ROOT, GWL_STYLE, GetAncestor, GetCursorPos, GetWindowLongPtrW,
+        STATE_SYSTEM_FOCUSED, STATE_SYSTEM_PROTECTED, STATE_SYSTEM_READONLY, WindowFromPoint,
+    },
 };
 
 use crate::platform::PasteTarget;
@@ -118,16 +124,18 @@ fn check_inputs(requests: Receiver<CheckRequest>) {
         if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
             return;
         }
-        if let Ok(automation) =
-            CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-        {
-            while let Ok((identity, response)) = requests.recv() {
-                let editable = focused_identity() == Some(identity)
-                    && automation_reports_editable(&automation, identity)
-                    && focused_identity() == Some(identity);
-                let _ = response.send(editable);
-            }
+        let automation =
+            CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+        while let Ok((identity, response)) = requests.recv() {
+            let editable = focused_identity() == Some(identity)
+                && (automation
+                    .as_ref()
+                    .is_some_and(|automation| automation_reports_editable(automation, identity))
+                    || accessible_text_at_pointer(identity))
+                && focused_identity() == Some(identity);
+            let _ = response.send(editable);
         }
+        drop(automation);
         CoUninitialize();
     }
 }
@@ -194,5 +202,60 @@ fn element_is_editable(element: &IUIAutomationElement) -> bool {
             || element
                 .CurrentControlType()
                 .is_ok_and(|kind| kind == UIA_EditControlTypeId)
+    }
+}
+
+fn accessible_text_at_pointer(identity: FocusIdentity) -> bool {
+    const STATE_SYSTEM_UNAVAILABLE: u32 = 1;
+    let (foreground, _, _, _) = identity;
+    let mut point = windows_sys::Win32::Foundation::POINT::default();
+    // SAFETY: The COM worker is initialized and the output pointers are valid.
+    // MSAA can identify a browser field under the cursor even when the native
+    // focus belongs to the renderer host. Require a focused writable text role.
+    unsafe {
+        if GetCursorPos(&mut point) == 0
+            || GetAncestor(WindowFromPoint(point), GA_ROOT) as usize != foreground
+        {
+            return false;
+        }
+        let point = POINT {
+            x: point.x,
+            y: point.y,
+        };
+        let mut accessible = None;
+        let mut child = VARIANT::default();
+        let editable = AccessibleObjectFromPoint(point, &mut accessible, &mut child).is_ok()
+            && accessible.is_some_and(|element| {
+                let role = element
+                    .get_accRole(&child)
+                    .ok()
+                    .and_then(accessibility_number);
+                let state = element
+                    .get_accState(&child)
+                    .ok()
+                    .and_then(accessibility_number);
+                let blocked =
+                    STATE_SYSTEM_UNAVAILABLE | STATE_SYSTEM_READONLY | STATE_SYSTEM_PROTECTED;
+                role == Some(ROLE_SYSTEM_TEXT)
+                    && state.is_some_and(|state| {
+                        state & STATE_SYSTEM_FOCUSED != 0 && state & blocked == 0
+                    })
+            });
+        let _ = VariantClear(&mut child);
+        editable
+    }
+}
+
+fn accessibility_number(mut value: VARIANT) -> Option<u32> {
+    // SAFETY: Read the union member selected by the variant tag, then clear the value.
+    unsafe {
+        let inner = &*value.Anonymous.Anonymous;
+        let result = match inner.vt {
+            VT_I4 => inner.Anonymous.lVal.try_into().ok(),
+            VT_UI4 => Some(inner.Anonymous.ulVal),
+            _ => None,
+        };
+        let _ = VariantClear(&mut value);
+        result
     }
 }
