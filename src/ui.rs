@@ -1,14 +1,11 @@
 use std::{
     collections::VecDeque,
     path::PathBuf,
-    ptr,
     sync::{Arc, atomic::AtomicBool, mpsc},
     time::{Duration, Instant},
 };
 
-use eframe::egui::{
-    self, Context, FontId, TextureHandle, Vec2, ViewportCommand, ViewportId, Visuals,
-};
+use eframe::egui::{self, Context, TextureHandle, Vec2, ViewportCommand, ViewportId};
 use tokio::{
     runtime::Runtime,
     sync::{mpsc as audio_queue, oneshot},
@@ -22,7 +19,7 @@ use crate::{
     hotkeys,
     media::Media,
     overlay::{self, Overlay},
-    platform::{self, Clipboard},
+    platform::{self, Clipboard, OverlayInput, PasteTarget},
     protocol::NET_TIMEOUT,
     settings_ui::{self, Action, Editor, Page},
     speech::{self, Event},
@@ -36,7 +33,7 @@ struct Session {
     binding: Option<u32>,
     hold: bool,
     show_preview: bool,
-    target: HWND,
+    target: Option<PasteTarget>,
     keep: bool,
     fallback: bool,
 }
@@ -49,13 +46,14 @@ impl Drop for Session {
 
 struct Delivery {
     text: String,
-    target: HWND,
+    target: Option<PasteTarget>,
     keep: bool,
     until: Instant,
 }
 
 pub struct App {
     hwnd: HWND,
+    overlay_input: OverlayInput,
     runtime: Runtime,
     client: reqwest::Client,
     config_path: Option<PathBuf>,
@@ -90,21 +88,7 @@ impl App {
         cc: &eframe::CreationContext<'_>,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let ctx = &cc.egui_ctx;
-        let mut visuals = Visuals::light();
-        visuals.panel_fill = settings_ui::PAPER;
-        visuals.window_fill = settings_ui::PAPER;
-        visuals.override_text_color = Some(settings_ui::INK);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(229, 237, 255);
-        visuals.selection.stroke.color = settings_ui::PRIMARY;
-        for widget in [
-            &mut visuals.widgets.inactive,
-            &mut visuals.widgets.hovered,
-            &mut visuals.widgets.active,
-        ] {
-            widget.bg_stroke.color = settings_ui::BORDER;
-        }
-        ctx.set_theme(egui::Theme::Light);
-        ctx.set_visuals(visuals);
+        settings_ui::apply_style(ctx);
         let mut fonts = egui::FontDefinitions::empty();
         let name = "Noto Sans";
         fonts.font_data.insert(
@@ -117,12 +101,6 @@ impl App {
             fonts.families.insert(family, vec![name.into()]);
         }
         ctx.set_fonts(fonts);
-        ctx.style_mut(|style| {
-            style.spacing.item_spacing = Vec2::new(8.0, 7.0);
-            for id in [egui::TextStyle::Body, egui::TextStyle::Button] {
-                style.text_styles.insert(id, FontId::proportional(13.0));
-            }
-        });
         let logo = texture(ctx, "OpenWhispr", include_bytes!("../assets/logo-48.png"))?;
         let mark = texture(
             ctx,
@@ -159,7 +137,7 @@ impl App {
         ];
 
         let hwnd = platform::window_handle(cc);
-        platform::keep_focus(hwnd);
+        let overlay_input = OverlayInput::new(hwnd);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -206,6 +184,7 @@ impl App {
             .unwrap_or_else(|| "Sẵn sàng".into());
         Ok(Self {
             hwnd,
+            overlay_input,
             runtime,
             client,
             config_path,
@@ -236,13 +215,13 @@ impl App {
         })
     }
 
-    fn start(&mut self, ctx: &Context, binding: Option<u32>) -> Result<(), String> {
+    fn start(
+        &mut self,
+        ctx: &Context,
+        binding: Option<u32>,
+        target: Option<PasteTarget>,
+    ) -> Result<(), String> {
         let endpoint = self.settings.endpoint()?;
-        let target = if self.settings.auto_paste {
-            platform::paste_target()
-        } else {
-            ptr::null_mut()
-        };
         let (samples, audio) = audio_queue::channel(64);
         let (request_stop, stop) = oneshot::channel();
         let (send, events) = mpsc::channel();
@@ -280,7 +259,7 @@ impl App {
             binding,
             hold: self.settings.hold_to_talk,
             show_preview: streaming && self.settings.live_preview,
-            target,
+            target: target.filter(|_| self.settings.auto_paste),
             keep: self.settings.keep_clipboard,
             fallback: false,
         });
@@ -293,10 +272,10 @@ impl App {
             .is_some_and(|session| session.stop.is_some())
     }
 
-    fn toggle(&mut self, ctx: &Context, binding: Option<u32>) {
+    fn toggle(&mut self, ctx: &Context, binding: Option<u32>, target: Option<PasteTarget>) {
         if self.session.is_some() {
             self.stop();
-        } else if let Err(error) = self.start(ctx, binding) {
+        } else if let Err(error) = self.start(ctx, binding, target) {
             self.fail(error);
         }
     }
@@ -373,7 +352,7 @@ impl App {
                 tray::Action::Show => {
                     self.visibility_override = Some(false);
                 }
-                tray::Action::Record => self.toggle(ctx, None),
+                tray::Action::Record => self.toggle(ctx, None, PasteTarget::foreground()),
                 tray::Action::Quit => self.quit(ctx),
             }
         }
@@ -393,7 +372,7 @@ impl App {
                     editor.capture_registered(event.id, &self.settings.hotkey);
                 } else if self.key_down.is_none() {
                     self.key_down = Some(event.id);
-                    self.toggle(ctx, Some(event.id));
+                    self.toggle(ctx, Some(event.id), PasteTarget::foreground());
                 }
             } else if self.key_down == Some(event.id) {
                 self.key_down = None;
@@ -503,7 +482,7 @@ impl App {
             return;
         };
         if self.clipboard.restoring()
-            || (!delivery.target.is_null()
+            || (delivery.target.is_some()
                 && platform::modifiers_held()
                 && delivery.until > Instant::now())
         {
@@ -670,7 +649,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn clear_color(&self, _visuals: &Visuals) -> [f32; 4] {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
     }
 
@@ -701,7 +680,9 @@ impl eframe::App for App {
             },
         );
         match action {
-            Some(overlay::Action::Record) => self.toggle(ctx, None),
+            Some(overlay::Action::Record) => {
+                self.toggle(ctx, None, self.overlay_input.clicked_target());
+            }
             Some(overlay::Action::Cancel) => self.cancel(),
             Some(overlay::Action::Settings) => self.open_settings(ctx),
             Some(overlay::Action::Hide) | Some(overlay::Action::Expand) => {
@@ -713,15 +694,13 @@ impl eframe::App for App {
                     self.overlay.expanded = true;
                 }
             }
-            Some(overlay::Action::Copy) => {
-                match self.clipboard.copy(&self.last_text, ptr::null_mut(), true) {
-                    Ok(_) => {
-                        self.error = false;
-                        self.status = "Đã sao chép kết quả.".into();
-                    }
-                    Err(error) => self.fail(error.into()),
+            Some(overlay::Action::Copy) => match self.clipboard.copy(&self.last_text, None, true) {
+                Ok(_) => {
+                    self.error = false;
+                    self.status = "Đã sao chép kết quả.".into();
                 }
-            }
+                Err(error) => self.fail(error.into()),
+            },
             Some(overlay::Action::Quit) => self.quit(ctx),
             None => {}
         }

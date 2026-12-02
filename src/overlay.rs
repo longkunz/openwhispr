@@ -1,20 +1,31 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align2, Color32, Context, FontId, Frame, Image, Margin, Rect, Sense, Stroke, StrokeKind,
-    TextureHandle, Vec2, ViewportCommand, pos2, vec2,
+    self, Color32, Context, Frame, Image, Margin, Rect, Sense, Stroke, StrokeKind, TextureHandle,
+    Vec2, ViewportCommand, pos2, vec2,
 };
 
 use crate::{
     config::Position,
     platform,
-    settings_ui::{BORDER, DANGER, INK, MUTED, PAPER, SURFACE},
+    settings_ui::{BORDER, DANGER, INK, MUTED, PAPER, PRIMARY, SURFACE},
 };
 
 pub const WIDTH: f32 = 146.0;
 pub const HEIGHT: f32 = 54.0;
 const INSET: f32 = 8.0;
 const BAR_COUNT: usize = 11;
+
+fn pill_rect(bounds: Rect, position: Position, recording: bool) -> Rect {
+    let dock = bounds.shrink(INSET);
+    let size = vec2(if recording { 98.0 } else { 40.0 }, 40.0);
+    let x = match position {
+        Position::Left => dock.left(),
+        Position::Center => dock.center().x - size.x / 2.0,
+        Position::Right => dock.right() - size.x,
+    };
+    Rect::from_min_size(pos2(x, dock.bottom() - size.y), size)
+}
 
 pub enum Action {
     Record,
@@ -93,7 +104,8 @@ impl Overlay {
         let size = if card {
             vec2(408.0, 236.0)
         } else if self.menu {
-            vec2(220.0, if view.text.is_empty() { 202.0 } else { 237.0 })
+            let rows = 4 + u8::from(!view.text.is_empty()) + u8::from(active);
+            vec2(224.0, HEIGHT + 16.0 + 32.0 * f32::from(rows))
         } else {
             vec2(WIDTH, HEIGHT)
         };
@@ -114,26 +126,25 @@ impl Overlay {
                     }
                 }
                 if card {
-                    let panel = bounds.shrink(INSET / 2.0);
                     Frame::new()
                         .fill(PAPER)
                         .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(23)
+                        .corner_radius(16)
                         .inner_margin(Margin::same(16))
                         .show(ui, |ui| {
-                            ui.set_min_size((panel.size() - Vec2::splat(32.0)).max(Vec2::ZERO));
+                            ui.set_min_size((bounds.size() - Vec2::splat(34.0)).max(Vec2::ZERO));
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new("Bản chép lời").size(13.0).strong());
+                                ui.label(egui::RichText::new("Bản chép lời").size(14.0).strong());
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.small_button("Thu gọn").clicked() {
+                                        if ui.button("Thu gọn").clicked() {
                                             if view.error {
                                                 action = Some(Action::Hide);
                                             }
                                             self.expanded = false;
                                         }
-                                        if view.finished && ui.small_button("Sao chép").clicked() {
+                                        if view.finished && ui.button("Sao chép").clicked() {
                                             action = Some(Action::Copy);
                                         }
                                     },
@@ -141,7 +152,7 @@ impl Overlay {
                             });
                             ui.separator();
                             egui::ScrollArea::vertical()
-                                .max_height(110.0)
+                                .max_height(94.0)
                                 .auto_shrink([false, false])
                                 .stick_to_bottom(active)
                                 .show(ui, |ui| {
@@ -171,27 +182,35 @@ impl Overlay {
                         StrokeKind::Inside,
                     );
                     ui.scope_builder(egui::UiBuilder::new().max_rect(menu.shrink(7.0)), |ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
                         for (label, item) in [
                             (
-                                if active {
-                                    "Dừng ghi âm"
+                                if view.recording {
+                                    "Dừng và chép lời"
+                                } else if view.processing {
+                                    "Đang nhận dạng…"
                                 } else {
                                     "Bắt đầu ghi âm"
                                 },
                                 Action::Record,
                             ),
+                            ("Hủy bản ghi", Action::Cancel),
                             ("Cài đặt", Action::Settings),
                             ("Mở bản chép lời", Action::Expand),
                             ("Ẩn tạm thời", Action::Hide),
                             ("Thoát OpenWhispr", Action::Quit),
                         ] {
-                            if matches!(&item, Action::Expand) && view.text.is_empty() {
+                            if (matches!(&item, Action::Expand) && view.text.is_empty())
+                                || (matches!(&item, Action::Cancel) && !active)
+                            {
                                 continue;
                             }
                             if ui
-                                .add_sized(
-                                    [ui.available_width(), 27.0],
-                                    egui::Button::new(label).frame(false),
+                                .add_enabled(
+                                    !view.processing || !matches!(&item, Action::Record),
+                                    egui::Button::new(label)
+                                        .min_size(vec2(ui.available_width(), 29.0))
+                                        .frame_when_inactive(false),
                                 )
                                 .clicked()
                             {
@@ -202,50 +221,41 @@ impl Overlay {
                     });
                 }
 
-                let r = if view.recording {
-                    vec2(98.0, 36.0)
+                let pill = pill_rect(bounds, view.position, view.recording);
+                let hint = if view.recording {
+                    "Dừng và chép lời".into()
+                } else if view.processing {
+                    view.status.into()
                 } else {
-                    Vec2::splat(40.0)
+                    format!("Bắt đầu ghi âm · {}", view.hotkey)
                 };
-                let dock = bounds.shrink(INSET);
-                let y = dock.bottom() - r.y * 0.5;
-                let x = if card {
-                    dock.left() + r.x * 0.5 + 8.0
-                } else {
-                    match view.position {
-                        Position::Left => dock.left() + r.x * 0.5,
-                        Position::Center => {
-                            dock.center().x + if view.recording { 13.0 } else { 0.0 }
-                        }
-                        Position::Right => dock.right() - r.x * 0.5,
-                    }
-                };
-                let pill = Rect::from_center_size(pos2(x, y), r);
                 let hit = ui
                     .interact(pill, ui.id().with("pill"), Sense::click_and_drag())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(format!(
-                        "{} · {}
-Nhấp phải để mở menu.",
-                        view.status, view.hotkey
-                    ));
+                    .on_hover_cursor(if view.processing {
+                        egui::CursorIcon::Progress
+                    } else {
+                        egui::CursorIcon::PointingHand
+                    })
+                    .on_hover_text(format!("{hint}\nNhấp phải để mở menu."));
                 if hit.drag_started() && !card && !self.menu {
                     ctx.send_viewport_cmd(ViewportCommand::StartDrag);
                 } else if hit.secondary_clicked() {
                     self.menu = !self.menu;
                 } else if hit.clicked() {
                     self.menu = false;
-                    action = Some(Action::Record);
+                    if !view.processing {
+                        action = Some(Action::Record);
+                    }
                 }
                 ui.painter().rect(
                     pill,
                     255,
                     if hit.hovered() {
-                        Color32::from_gray(0xf5)
+                        Color32::from_rgb(0xef, 0xf4, 0xff)
                     } else {
                         SURFACE
                     },
-                    Stroke::new(1.0_f32, Color32::from_gray(0xd4)),
+                    Stroke::new(1.0_f32, if hit.hovered() { PRIMARY } else { BORDER }),
                     StrokeKind::Inside,
                 );
                 let icon = if view.recording { 22.0 } else { 24.0 };
@@ -255,9 +265,17 @@ Nhấp phải để mở menu.",
                     pill.center()
                 };
                 let tint = if view.processing { MUTED } else { INK };
-                Image::new(mark)
-                    .tint(tint)
-                    .paint_at(ui, Rect::from_center_size(icon_center, Vec2::splat(icon)));
+                if view.recording && hit.hovered() {
+                    ui.painter().rect_filled(
+                        Rect::from_center_size(icon_center, Vec2::splat(10.0)),
+                        2,
+                        PRIMARY,
+                    );
+                } else {
+                    Image::new(mark)
+                        .tint(tint)
+                        .paint_at(ui, Rect::from_center_size(icon_center, Vec2::splat(icon)));
+                }
 
                 if view.recording {
                     self.bars.rotate_left(1);
@@ -273,31 +291,7 @@ Nhấp phải để mở menu.",
                     }
                     ctx.request_repaint_after(Duration::from_millis(45));
                 }
-                if active {
-                    let side = view.position != Position::Left && !card;
-                    let cancel_center = pill.center()
-                        + vec2((r.x / 2.0 + 21.0) * if side { -1.0 } else { 1.0 }, 0.0);
-                    let cancel = Rect::from_center_size(cancel_center, Vec2::splat(28.0));
-                    let response = ui
-                        .interact(cancel, ui.id().with("cancel"), Sense::click())
-                        .on_hover_text("Hủy bản ghi");
-                    ui.painter().circle(
-                        cancel.center(),
-                        14.0,
-                        if response.hovered() { PAPER } else { SURFACE },
-                        Stroke::new(1.0_f32, BORDER),
-                    );
-                    ui.painter().text(
-                        cancel.center(),
-                        Align2::CENTER_CENTER,
-                        "×",
-                        FontId::proportional(19.0),
-                        MUTED,
-                    );
-                    if response.clicked() {
-                        action = Some(Action::Cancel);
-                    }
-                } else if view.finished && !card && !self.menu {
+                if view.finished && !active && !card && !self.menu {
                     let button = Rect::from_center_size(
                         pos2(
                             if view.position == Position::Left {
@@ -319,13 +313,15 @@ Nhấp phải để mở menu.",
                         Stroke::new(1.0_f32, BORDER),
                         StrokeKind::Inside,
                     );
-                    ui.painter().text(
-                        button.center(),
-                        Align2::CENTER_CENTER,
-                        "↑",
-                        FontId::proportional(16.0),
-                        INK,
-                    );
+                    let center = button.center();
+                    ui.painter().add(egui::Shape::line(
+                        vec![
+                            center + vec2(-4.0, 2.0),
+                            center + vec2(0.0, -2.0),
+                            center + vec2(4.0, 2.0),
+                        ],
+                        Stroke::new(1.5_f32, if hit.hovered() { PRIMARY } else { INK }),
+                    ));
                     if hit.clicked() {
                         action = Some(Action::Expand);
                     }
@@ -378,5 +374,27 @@ Nhấp phải để mở menu.",
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
         self.size = size;
         self.positioned = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_idle_click_position_still_hits_the_recording_pill_after_expansion() {
+        for position in Position::ALL {
+            let width_delta = 408.0 - WIDTH;
+            let expansion_x = match position {
+                Position::Left => 0.0,
+                Position::Center => -width_delta / 2.0,
+                Position::Right => -width_delta,
+            };
+            let compact = Rect::from_min_size(pos2(0.0, 0.0), vec2(WIDTH, HEIGHT));
+            let expanded =
+                Rect::from_min_size(pos2(expansion_x, HEIGHT - 236.0), vec2(408.0, 236.0));
+            let start_click = pill_rect(compact, position, false).center();
+            assert!(pill_rect(expanded, position, true).contains(start_click));
+        }
     }
 }

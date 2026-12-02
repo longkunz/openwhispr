@@ -1,5 +1,6 @@
 use eframe::egui::{
-    self, Align, Color32, Context, FontId, Frame, Image, Layout, Margin, RichText, Stroke, Ui, Vec2,
+    self, Align, Color32, Context, CornerRadius, FontId, Frame, Image, Layout, Margin, RichText,
+    Stroke, StrokeKind, Ui, Vec2,
 };
 
 use crate::{
@@ -8,14 +9,51 @@ use crate::{
     platform,
 };
 
-pub const PRIMARY: Color32 = Color32::from_rgb(0x45, 0x77, 0xe9);
-pub const INK: Color32 = Color32::from_gray(0x17);
-pub const MUTED: Color32 = Color32::from_gray(0x52);
-pub const BORDER: Color32 = Color32::from_gray(0xe5);
-pub const SURFACE: Color32 = Color32::from_gray(0xfa);
-pub const SIDEBAR: Color32 = Color32::from_gray(0xfa);
+pub const PRIMARY: Color32 = Color32::from_rgb(0x32, 0x60, 0xc8);
+pub const INK: Color32 = Color32::from_rgb(0x1b, 0x23, 0x33);
+pub const MUTED: Color32 = Color32::from_rgb(0x56, 0x61, 0x73);
+pub const BORDER: Color32 = Color32::from_rgb(0xde, 0xe3, 0xeb);
+pub const SURFACE: Color32 = Color32::from_rgb(0xf7, 0xf9, 0xfc);
 pub const PAPER: Color32 = Color32::WHITE;
 pub const DANGER: Color32 = Color32::from_rgb(0xb9, 0x1c, 0x1c);
+const CONTROL_BORDER: Color32 = Color32::from_rgb(0xc7, 0xd0, 0xde);
+const ACCENT_SURFACE: Color32 = Color32::from_rgb(0xeb, 0xf1, 0xff);
+
+pub fn apply_style(ctx: &Context) {
+    ctx.set_theme(egui::Theme::Light);
+    let mut visuals = egui::Visuals::light();
+    visuals.panel_fill = PAPER;
+    visuals.window_fill = PAPER;
+    visuals.extreme_bg_color = PAPER;
+    visuals.widgets.noninteractive.fg_stroke.color = INK;
+    visuals.widgets.noninteractive.bg_stroke.color = BORDER;
+    visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
+    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
+    visuals.selection.bg_fill = ACCENT_SURFACE;
+    visuals.selection.stroke = Stroke::new(1.0_f32, PRIMARY);
+    for (widget, fill, outline) in [
+        (&mut visuals.widgets.inactive, PAPER, CONTROL_BORDER),
+        (&mut visuals.widgets.hovered, SURFACE, PRIMARY),
+        (&mut visuals.widgets.active, ACCENT_SURFACE, PRIMARY),
+        (&mut visuals.widgets.open, ACCENT_SURFACE, PRIMARY),
+    ] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = Stroke::new(1.0_f32, outline);
+        widget.fg_stroke.color = INK;
+        widget.corner_radius = CornerRadius::same(7);
+        widget.expansion = 0.0;
+    }
+    ctx.set_visuals(visuals);
+    ctx.style_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(9.0, 8.0);
+        style.spacing.button_padding = Vec2::new(11.0, 4.0);
+        style.spacing.interact_size.y = 30.0;
+        for id in [egui::TextStyle::Body, egui::TextStyle::Button] {
+            style.text_styles.insert(id, FontId::proportional(13.0));
+        }
+    });
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -145,14 +183,14 @@ impl Editor {
         ctx.layer_painter(egui::LayerId::background())
             .rect_filled(ctx.content_rect(), 0, PAPER);
         egui::SidePanel::left("nav")
-            .exact_width(226.0)
+            .exact_width(222.0)
             .show_separator_line(false)
             .resizable(false)
             .frame(
                 Frame::new()
-                    .fill(SIDEBAR)
+                    .fill(SURFACE)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(Margin::symmetric(8, 14)),
+                    .inner_margin(Margin::symmetric(10, 16)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -189,7 +227,7 @@ impl Editor {
                     }
                     let selected = self.page == page;
                     let (rect, response) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 30.0),
+                        Vec2::new(ui.available_width(), 34.0),
                         egui::Sense::click(),
                     );
                     response.widget_info(|| {
@@ -200,8 +238,18 @@ impl Editor {
                             page.title(),
                         )
                     });
-                    if selected || response.hovered() {
-                        ui.painter().rect_filled(rect, 6, Color32::from_gray(0xf1));
+                    if selected || response.hovered() || response.has_focus() {
+                        ui.painter().rect(
+                            rect,
+                            7,
+                            if selected { ACCENT_SURFACE } else { PAPER },
+                            if response.has_focus() {
+                                Stroke::new(1.0_f32, PRIMARY)
+                            } else {
+                                Stroke::NONE
+                            },
+                            StrokeKind::Inside,
+                        );
                     }
                     let point = rect.left_center() + egui::vec2(16.0, 0.0);
                     Image::new(&icons[index])
@@ -212,7 +260,7 @@ impl Editor {
                         egui::Align2::LEFT_CENTER,
                         page.title(),
                         FontId::proportional(12.0),
-                        if selected { INK } else { MUTED },
+                        if selected { PRIMARY } else { INK },
                     );
                     if response.clicked() {
                         self.page = page;
@@ -236,7 +284,8 @@ impl Editor {
             .frame(
                 Frame::new()
                     .fill(PAPER)
-                    .inner_margin(Margin::symmetric(22, 12)),
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .inner_margin(Margin::symmetric(28, 12)),
             )
             .show(ctx, |ui| {
                 if !self.error.is_empty() {
@@ -245,7 +294,25 @@ impl Editor {
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
-                            .add_enabled(!self.capturing(), primary("Lưu cài đặt"))
+                            .scope(|ui| {
+                                let widgets = &mut ui.visuals_mut().widgets;
+                                for (widget, color) in [
+                                    (&mut widgets.inactive, PRIMARY),
+                                    (&mut widgets.hovered, Color32::from_rgb(0x2b, 0x52, 0xb0)),
+                                    (&mut widgets.active, Color32::from_rgb(0x23, 0x45, 0x95)),
+                                ] {
+                                    widget.weak_bg_fill = color;
+                                    widget.bg_stroke = Stroke::new(1.0_f32, color);
+                                }
+                                ui.add_enabled(
+                                    !self.capturing(),
+                                    egui::Button::new(
+                                        RichText::new("Lưu cài đặt").color(PAPER).strong(),
+                                    )
+                                    .min_size(Vec2::new(108.0, 34.0)),
+                                )
+                            })
+                            .inner
                             .clicked()
                         {
                             action = Some(Action::Apply);
@@ -257,19 +324,19 @@ impl Editor {
             .frame(
                 Frame::new()
                     .fill(PAPER)
-                    .inner_margin(Margin::symmetric(40, 22)),
+                    .inner_margin(Margin::symmetric(28, 18)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (title, grab) = ui.allocate_exact_size(
-                        Vec2::new((ui.available_width() - 34.0).max(0.0), 26.0),
+                        Vec2::new((ui.available_width() - 42.0).max(0.0), 32.0),
                         egui::Sense::drag(),
                     );
                     ui.painter().text(
                         title.left_center(),
                         egui::Align2::LEFT_CENTER,
                         self.page.title(),
-                        FontId::proportional(14.0),
+                        FontId::proportional(20.0),
                         INK,
                     );
                     if grab.drag_started() {
@@ -277,9 +344,9 @@ impl Editor {
                     }
                     if ui
                         .add_sized(
-                            [26.0, 26.0],
+                            [32.0, 32.0],
                             egui::Button::new(RichText::new("×").size(20.0).color(MUTED))
-                                .frame(false),
+                                .frame_when_inactive(false),
                         )
                         .on_hover_text("Đóng cài đặt")
                         .clicked()
@@ -287,7 +354,7 @@ impl Editor {
                         action = Some(Action::Close);
                     }
                 });
-                ui.add_space(4.0);
+                divider(ui);
                 egui::ScrollArea::vertical()
                     .id_salt(self.page)
                     .auto_shrink([false, false])
@@ -299,6 +366,16 @@ impl Editor {
                         Page::System => self.system(ui, &mut action),
                     });
             });
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("settings-outline"),
+        ))
+        .rect_stroke(
+            ctx.content_rect(),
+            0,
+            Stroke::new(1.0_f32, BORDER),
+            StrokeKind::Inside,
+        );
         if self
             .test_settings
             .as_ref()
@@ -583,14 +660,14 @@ impl Editor {
         card(ui, |ui| {
             ui.label(RichText::new("Địa chỉ máy chủ").strong());
             ui.add(
-                egui::TextEdit::singleline(&mut self.draft.endpoint)
+                field(&mut self.draft.endpoint)
                     .hint_text(DEFAULT_ENDPOINT)
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(4.0);
             ui.label(RichText::new("Mô hình").strong());
             ui.add(
-                egui::TextEdit::singleline(&mut self.draft.model)
+                field(&mut self.draft.model)
                     .hint_text("vietasr")
                     .desired_width(f32::INFINITY),
             );
@@ -606,14 +683,14 @@ impl Editor {
             for (index, header) in self.draft.headers.iter_mut().enumerate() {
                 ui.push_id(index, |ui| {
                     ui.horizontal(|ui| {
-                        let width = (ui.available_width() - 64.0) / 2.0;
+                        let width = ((ui.available_width() - 107.0) / 2.0).max(72.0);
                         ui.add(
-                            egui::TextEdit::singleline(&mut header.name)
+                            field(&mut header.name)
                                 .hint_text("Tên tiêu đề")
                                 .desired_width(width),
                         );
                         ui.add(
-                            egui::TextEdit::singleline(&mut header.value)
+                            field(&mut header.value)
                                 .password(true)
                                 .hint_text("Giá trị")
                                 .desired_width(width),
@@ -719,16 +796,15 @@ impl Editor {
     }
 }
 
-fn primary(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).color(PAPER).strong())
-        .fill(PRIMARY)
-        .stroke(Stroke::NONE)
-        .min_size(Vec2::new(92.0, 30.0))
+fn field(value: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(value)
+        .margin(Margin::symmetric(10, 7))
+        .min_size(Vec2::new(0.0, 34.0))
 }
 
 fn section(ui: &mut Ui, title: &str, description: &str) {
     ui.add_space(12.0);
-    ui.label(RichText::new(title).size(13.0).strong());
+    ui.label(RichText::new(title).size(14.0).strong());
     if !description.is_empty() {
         ui.label(RichText::new(description).size(12.0).color(MUTED));
     }
@@ -739,10 +815,10 @@ fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     Frame::new()
         .fill(PAPER)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(8)
-        .inner_margin(Margin::symmetric(13, 10))
+        .corner_radius(11)
+        .inner_margin(Margin::symmetric(15, 12))
         .show(ui, |ui| {
-            ui.set_min_width((width - 28.0).max(0.0));
+            ui.set_min_width((width - 32.0).max(0.0));
             body(ui);
         });
 }
@@ -761,8 +837,8 @@ fn row(ui: &mut Ui, title: &str, description: &str, control: impl FnOnce(&mut Ui
     let width = ui.available_width();
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(
-            Vec2::new((width - 212.0).max(140.0), 34.0),
-            Layout::top_down(Align::Min),
+            Vec2::new((width - 208.0).max(140.0), 42.0),
+            Layout::top_down(Align::Min).with_main_align(Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new(title).font(FontId::proportional(13.0)));
@@ -776,7 +852,7 @@ fn row(ui: &mut Ui, title: &str, description: &str, control: impl FnOnce(&mut Ui
 }
 
 fn toggle(ui: &mut Ui, value: &mut bool, label: &str) {
-    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(34.0, 19.0), egui::Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(38.0, 22.0), egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *value, label)
     });
@@ -785,22 +861,28 @@ fn toggle(ui: &mut Ui, value: &mut bool, label: &str) {
         response.mark_changed();
     }
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(
+        ui.painter().rect(
             rect,
-            10,
+            11,
             if *value {
                 PRIMARY
             } else {
-                Color32::from_gray(0xd4)
+                Color32::from_rgb(0xd4, 0xdb, 0xe6)
             },
+            if response.hovered() || response.has_focus() {
+                Stroke::new(1.0_f32, PRIMARY)
+            } else {
+                Stroke::NONE
+            },
+            StrokeKind::Inside,
         );
         let x = if *value {
-            rect.right() - 9.5
+            rect.right() - 11.0
         } else {
-            rect.left() + 9.5
+            rect.left() + 11.0
         };
         ui.painter()
-            .circle_filled(egui::pos2(x, rect.center().y), 7.0, PAPER);
+            .circle_filled(egui::pos2(x, rect.center().y), 8.0, PAPER);
     }
 }
 

@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     io,
     os::windows::ffi::OsStrExt,
     ptr,
@@ -8,7 +9,7 @@ use std::{
 use eframe::egui::{Context, ViewportId};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{
-    Foundation::{GlobalFree, HGLOBAL, HWND},
+    Foundation::{GlobalFree, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
     Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT},
     System::{
         DataExchange::{
@@ -26,10 +27,12 @@ use windows_sys::Win32::{
             GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
             SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
         },
-        Shell::ShellExecuteW,
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
         WindowsAndMessaging::{
-            GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
-            MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+            GUITHREADINFO, GWL_EXSTYLE, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
+            GetWindowThreadProcessId, MA_NOACTIVATE, MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL,
+            SetForegroundWindow, SetWindowLongPtrW, WA_INACTIVE, WM_ACTIVATE, WM_LBUTTONDOWN,
+            WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
         },
     },
 };
@@ -52,30 +55,154 @@ pub fn window_handle(window: &impl HasWindowHandle) -> HWND {
     }
 }
 
-pub fn keep_focus(hwnd: HWND) {
-    if !hwnd.is_null() {
-        // SAFETY: The handle belongs to the native viewport on this UI thread.
+pub struct OverlayInput {
+    hwnd: HWND,
+    pointer: Box<PointerTarget>,
+}
+
+#[derive(Default)]
+struct PointerTarget {
+    previous: Cell<Option<PasteTarget>>,
+    pressed: Cell<Option<PasteTarget>>,
+}
+
+impl OverlayInput {
+    pub fn new(hwnd: HWND) -> Self {
+        let pointer = Box::<PointerTarget>::default();
+        let id = ptr::from_ref(pointer.as_ref()) as usize;
+        // SAFETY: This viewport belongs to this UI thread. The boxed callback state lives
+        // until the subclass is removed.
         unsafe {
-            let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, styles | WS_EX_NOACTIVATE as isize);
+            if !hwnd.is_null() {
+                let styles = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, styles | WS_EX_NOACTIVATE as isize);
+                SetWindowSubclass(hwnd, Some(overlay_proc), id, id);
+            }
+        }
+        Self { hwnd, pointer }
+    }
+
+    pub fn clicked_target(&self) -> Option<PasteTarget> {
+        self.pointer.pressed.take().or_else(PasteTarget::foreground)
+    }
+}
+
+impl Drop for OverlayInput {
+    fn drop(&mut self) {
+        // SAFETY: Removal occurs on the UI thread before the callback state is freed.
+        unsafe {
+            RemoveWindowSubclass(
+                self.hwnd,
+                Some(overlay_proc),
+                ptr::from_ref(self.pointer.as_ref()) as usize,
+            );
         }
     }
 }
 
-pub fn paste_target() -> HWND {
-    let mut process = 0;
-    // SAFETY: The output pointer lives through the Win32 call.
-    let hwnd = unsafe {
-        let hwnd = GetForegroundWindow();
-        if !hwnd.is_null() {
-            GetWindowThreadProcessId(hwnd, &mut process);
+unsafe extern "system" fn overlay_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: OverlayInput registers this pointer and owns it until removal.
+    let pointer = unsafe { &*(data as *const PointerTarget) };
+    match message {
+        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        WM_ACTIVATE => {
+            let previous = if wparam as u16 == WA_INACTIVE as u16 {
+                None
+            } else {
+                PasteTarget::from_window(lparam as HWND)
+            };
+            pointer.previous.set(previous);
         }
-        hwnd
-    };
-    if process == 0 || process == std::process::id() {
-        ptr::null_mut()
-    } else {
-        hwnd
+        WM_LBUTTONDOWN => {
+            let previous = pointer.previous.take();
+            // Some window managers activate the overlay before giving it the click.
+            // WM_ACTIVATE identifies which window it displaced in that case.
+            pointer.pressed.set(PasteTarget::foreground().or_else(|| {
+                // SAFETY: GetForegroundWindow has no parameters.
+                (unsafe { GetForegroundWindow() } == hwnd)
+                    .then_some(previous)
+                    .flatten()
+            }));
+        }
+        WM_NCDESTROY => {
+            // SAFETY: This is the registered window and subclass ID.
+            unsafe { RemoveWindowSubclass(hwnd, Some(overlay_proc), id) };
+        }
+        _ => {}
+    }
+    // SAFETY: Forward the unhandled message within the subclass chain.
+    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+}
+
+#[derive(Clone, Copy)]
+pub struct PasteTarget {
+    window: HWND,
+    focus: HWND,
+    process: u32,
+    thread: u32,
+}
+
+impl PasteTarget {
+    pub fn foreground() -> Option<Self> {
+        // SAFETY: GetForegroundWindow has no parameters.
+        Self::from_window(unsafe { GetForegroundWindow() })
+    }
+
+    fn from_window(window: HWND) -> Option<Self> {
+        let mut process = 0;
+        // SAFETY: The output pointer is valid for this call.
+        let thread = unsafe { GetWindowThreadProcessId(window, &mut process) };
+        if thread == 0 || process == 0 || process == std::process::id() {
+            return None;
+        }
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: info is initialized with its structure size and valid for the call.
+        let focus =
+            if unsafe { GetGUIThreadInfo(thread, &mut info) } != 0 && info.hwndActive == window {
+                info.hwndFocus
+            } else {
+                ptr::null_mut()
+            };
+        Some(Self {
+            window,
+            focus,
+            process,
+            thread,
+        })
+    }
+
+    fn is_foreground(self) -> bool {
+        Self::foreground().is_some_and(|current| {
+            current.window == self.window
+                && current.process == self.process
+                && current.thread == self.thread
+                && (self.focus.is_null() || current.focus == self.focus)
+        })
+    }
+
+    fn restore_from_overlay(self, overlay: HWND) -> bool {
+        // SAFETY: Only return focus when our own overlay has it and the original
+        // window still belongs to the same thread and process.
+        unsafe {
+            if GetForegroundWindow() == overlay && !overlay.is_null() {
+                let mut process = 0;
+                let thread = GetWindowThreadProcessId(self.window, &mut process);
+                if process == self.process && thread == self.thread {
+                    SetForegroundWindow(self.window);
+                }
+            }
+        }
+        self.is_foreground()
     }
 }
 
@@ -349,11 +476,17 @@ impl Clipboard {
         }
     }
 
-    pub fn copy(&mut self, text: &str, target: HWND, keep: bool) -> Result<bool, &'static str> {
+    pub fn copy(
+        &mut self,
+        text: &str,
+        target: Option<PasteTarget>,
+        keep: bool,
+    ) -> Result<bool, &'static str> {
         if !self.restore(true)? {
             return Err("Đang khôi phục bộ nhớ tạm. Hãy thử lại.");
         }
-        let paste = !target.is_null() && target == paste_target() && !modifiers_held();
+        let paste = !modifiers_held()
+            && target.is_some_and(|target| target.restore_from_overlay(self.hwnd));
         if !paste && !keep {
             return Ok(false);
         }
@@ -375,8 +508,11 @@ impl Clipboard {
                 GetClipboardSequenceNumber(),
             )
         };
-        let pasted =
-            own_clipboard && paste && target == paste_target() && !modifiers_held() && ctrl_v();
+        let pasted = own_clipboard
+            && paste
+            && target.is_some_and(PasteTarget::is_foreground)
+            && !modifiers_held()
+            && ctrl_v();
 
         if own_clipboard && let Some(original) = original {
             self.pending = Some(Restore {
