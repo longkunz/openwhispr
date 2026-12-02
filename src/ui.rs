@@ -338,6 +338,7 @@ impl App {
     fn open_settings(&mut self, ctx: &Context) {
         if self.session.is_none() {
             self.overlay.reset();
+            self.last_text.clear();
         }
         if self.editor.is_none() {
             self.editor = Some(Editor::new(&self.settings, audio::microphones(), self.nav));
@@ -437,10 +438,12 @@ impl App {
                             self.overlay.reset();
                         }
                         Ok(text) => {
-                            self.last_text = text.trim().to_owned();
-                            self.overlay.show_final();
+                            let text = text.trim().to_owned();
+                            if self.overlay.show_final() {
+                                self.last_text.clone_from(&text);
+                            }
                             self.delivery = Some(Delivery {
-                                text: self.last_text.clone(),
+                                text,
                                 target,
                                 auto_paste,
                                 keep,
@@ -739,16 +742,17 @@ impl eframe::App for App {
             }
             Some(overlay::Action::Cancel) => self.cancel(),
             Some(overlay::Action::Settings) => self.open_settings(ctx),
-            Some(overlay::Action::DismissError) => self.error = false,
-            Some(overlay::Action::Hide) | Some(overlay::Action::Expand) => {
+            Some(overlay::Action::DismissPanel) => {
                 self.error = false;
-                if matches!(action, Some(overlay::Action::Hide)) {
-                    self.visibility_override = Some(true);
-                    self.overlay.reset();
-                } else {
-                    self.overlay.reopen_final();
-                }
+                self.last_text.clear();
             }
+            Some(overlay::Action::Hide) => {
+                self.error = false;
+                self.last_text.clear();
+                self.visibility_override = Some(true);
+                self.overlay.reset();
+            }
+            Some(overlay::Action::Expand) => self.overlay.reopen_preview(),
             Some(overlay::Action::Copy) => {
                 self.delivery = None;
                 match self.clipboard.copy(&self.last_text, None, true) {

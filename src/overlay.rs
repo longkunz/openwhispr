@@ -33,7 +33,7 @@ pub enum Action {
     Cancel,
     Settings,
     Hide,
-    DismissError,
+    DismissPanel,
     Copy,
     Expand,
     Quit,
@@ -105,24 +105,28 @@ impl Overlay {
         self.expanded = !self.preview_dismissed;
     }
 
-    pub fn show_final(&mut self) {
-        if !self.preview_dismissed {
-            self.reopen_final();
+    pub fn show_final(&mut self) -> bool {
+        if self.preview_dismissed {
+            return false;
         }
-    }
-
-    pub fn reopen_final(&mut self) {
         if !self.expanded {
             self.mouse_down = platform::mouse_button_held();
         }
         self.expanded = true;
         self.final_until = Some(Instant::now() + FINAL_HIDE_DELAY);
+        true
     }
 
-    fn collapse(&mut self, active: bool) {
+    pub fn reopen_preview(&mut self) {
+        self.preview_dismissed = false;
+        self.show_preview();
+    }
+
+    fn collapse(&mut self, view: &View<'_>) -> Option<Action> {
         self.expanded = false;
         self.final_until = None;
-        self.preview_dismissed |= active;
+        self.preview_dismissed |= view.recording || view.processing;
+        (view.finished || view.error).then_some(Action::DismissPanel)
     }
 
     pub fn show(
@@ -149,10 +153,9 @@ impl Overlay {
             };
             if clicked_outside || expired {
                 self.menu = false;
-                self.collapse(active);
-                if view.error {
+                if let Some(action) = self.collapse(&view) {
                     ctx.request_repaint();
-                    return Some(Action::DismissError);
+                    return Some(action);
                 }
             }
             // The overlay is deliberately non-activating, so an outside click
@@ -171,10 +174,11 @@ impl Overlay {
             return None;
         }
         let card = (self.expanded || view.error) && !self.menu;
+        let reopen_preview = active && !self.expanded && !view.text.is_empty();
         let size = if card {
             vec2(408.0, 236.0)
         } else if self.menu {
-            let rows = 4 + u8::from(!view.text.is_empty()) + u8::from(active);
+            let rows = 4 + u8::from(reopen_preview) + u8::from(active);
             vec2(224.0, HEIGHT + 16.0 + 32.0 * f32::from(rows))
         } else {
             vec2(WIDTH, HEIGHT)
@@ -201,7 +205,7 @@ impl Overlay {
                     } else if active {
                         action = Some(Action::Cancel);
                     } else {
-                        self.collapse(active);
+                        action = self.collapse(&view);
                     }
                 }
                 if card {
@@ -221,10 +225,8 @@ impl Overlay {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         if ui.button("Thu gọn").clicked() {
-                                            if view.error {
-                                                action = Some(Action::DismissError);
-                                            }
-                                            self.collapse(active);
+                                            action = self.collapse(&view);
+                                            ctx.request_repaint();
                                         }
                                         if view.finished && ui.button("Sao chép").clicked() {
                                             action = Some(Action::Copy);
@@ -281,7 +283,7 @@ impl Overlay {
                             ("Ẩn tạm thời", Action::Hide),
                             ("Thoát OpenWhispr", Action::Quit),
                         ] {
-                            if (matches!(&item, Action::Expand) && view.text.is_empty())
+                            if (matches!(&item, Action::Expand) && !reopen_preview)
                                 || (matches!(&item, Action::Cancel) && !active)
                             {
                                 continue;
@@ -402,44 +404,6 @@ impl Overlay {
                         );
                     }
                     ctx.request_repaint_after(Duration::from_millis(45));
-                }
-                if view.finished && !active && !card && !self.menu {
-                    let button = Rect::from_center_size(
-                        pos2(
-                            if view.position == Position::Left {
-                                pill.right() + 22.0
-                            } else {
-                                pill.left() - 22.0
-                            },
-                            pill.center().y,
-                        ),
-                        Vec2::splat(29.0),
-                    );
-                    let hit = ui
-                        .interact(button, ui.id().with("last-text"), Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                    hit.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Mở bản chép lời")
-                    });
-                    ui.painter().rect(
-                        button,
-                        15,
-                        PAPER,
-                        Stroke::new(1.0_f32, BORDER),
-                        StrokeKind::Inside,
-                    );
-                    let center = button.center();
-                    ui.painter().add(egui::Shape::line(
-                        vec![
-                            center + vec2(-4.0, 2.0),
-                            center + vec2(0.0, -2.0),
-                            center + vec2(4.0, 2.0),
-                        ],
-                        Stroke::new(1.5_f32, if hit.hovered() { PRIMARY } else { INK }),
-                    ));
-                    if hit.clicked() {
-                        action = Some(Action::Expand);
-                    }
                 }
             });
         action
