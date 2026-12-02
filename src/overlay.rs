@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Color32, Context, Frame, Image, PointerButton, Pos2, Rect, Sense, Stroke, StrokeKind,
@@ -15,6 +15,7 @@ pub const WIDTH: f32 = 146.0;
 pub const HEIGHT: f32 = 54.0;
 const INSET: f32 = 8.0;
 const BAR_COUNT: usize = 11;
+const FINAL_HIDE_DELAY: Duration = Duration::from_secs(4);
 
 fn pill_rect(bounds: Rect, position: Position, recording: bool) -> Rect {
     let dock = bounds.shrink(INSET);
@@ -32,6 +33,7 @@ pub enum Action {
     Cancel,
     Settings,
     Hide,
+    DismissError,
     Copy,
     Expand,
     Quit,
@@ -42,7 +44,10 @@ pub struct Overlay {
     positioned: bool,
     hidden: bool,
     menu: bool,
-    pub expanded: bool,
+    expanded: bool,
+    preview_dismissed: bool,
+    final_until: Option<Instant>,
+    mouse_down: bool,
     bars: [f32; BAR_COUNT],
     drag: Option<platform::WindowDrag>,
     dragged_origin: Option<Pos2>,
@@ -70,6 +75,9 @@ impl Default for Overlay {
             hidden: false,
             menu: false,
             expanded: false,
+            preview_dismissed: false,
+            final_until: None,
+            mouse_down: false,
             bars: [0.0; BAR_COUNT],
             drag: None,
             dragged_origin: None,
@@ -88,7 +96,33 @@ impl Overlay {
     pub fn reset(&mut self) {
         self.menu = false;
         self.expanded = false;
+        self.preview_dismissed = false;
+        self.final_until = None;
         self.bars = [0.0; BAR_COUNT];
+    }
+
+    pub fn show_preview(&mut self) {
+        self.expanded = !self.preview_dismissed;
+    }
+
+    pub fn show_final(&mut self) {
+        if !self.preview_dismissed {
+            self.reopen_final();
+        }
+    }
+
+    pub fn reopen_final(&mut self) {
+        if !self.expanded {
+            self.mouse_down = platform::mouse_button_held();
+        }
+        self.expanded = true;
+        self.final_until = Some(Instant::now() + FINAL_HIDE_DELAY);
+    }
+
+    fn collapse(&mut self, active: bool) {
+        self.expanded = false;
+        self.final_until = None;
+        self.preview_dismissed |= active;
     }
 
     pub fn show(
@@ -99,6 +133,34 @@ impl Overlay {
         view: View<'_>,
     ) -> Option<Action> {
         let active = view.recording || view.processing;
+        if self.expanded || self.menu || view.error {
+            let mouse_down = platform::mouse_button_held();
+            let inside = platform::cursor_in_window(hwnd);
+            let clicked_outside = mouse_down && !self.mouse_down && inside == Some(false);
+            self.mouse_down = mouse_down;
+            let expired = if let Some(until) = &mut self.final_until {
+                let now = Instant::now();
+                if inside == Some(true) {
+                    *until = now + FINAL_HIDE_DELAY;
+                }
+                now >= *until
+            } else {
+                false
+            };
+            if clicked_outside || expired {
+                self.menu = false;
+                self.collapse(active);
+                if view.error {
+                    ctx.request_repaint();
+                    return Some(Action::DismissError);
+                }
+            }
+            // The overlay is deliberately non-activating, so an outside click
+            // does not produce a focus loss event for this window.
+            ctx.request_repaint_after(Duration::from_millis(20));
+        } else {
+            self.mouse_down = false;
+        }
         let hidden = view.hidden && !active && !self.expanded && !view.error;
         if hidden != self.hidden {
             ctx.send_viewport_cmd(ViewportCommand::MousePassthrough(hidden));
@@ -139,7 +201,7 @@ impl Overlay {
                     } else if active {
                         action = Some(Action::Cancel);
                     } else {
-                        self.expanded = false;
+                        self.collapse(active);
                     }
                 }
                 if card {
@@ -160,9 +222,9 @@ impl Overlay {
                                     |ui| {
                                         if ui.button("Thu gọn").clicked() {
                                             if view.error {
-                                                action = Some(Action::Hide);
+                                                action = Some(Action::DismissError);
                                             }
-                                            self.expanded = false;
+                                            self.collapse(active);
                                         }
                                         if view.finished && ui.button("Sao chép").clicked() {
                                             action = Some(Action::Copy);

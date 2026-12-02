@@ -25,7 +25,8 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-            KEYEVENTF_UNICODE, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+            KEYEVENTF_UNICODE, SendInput, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU,
+            VK_RBUTTON, VK_RWIN, VK_SHIFT, VK_V,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW},
         WindowsAndMessaging::{
@@ -215,6 +216,7 @@ pub struct PasteTarget {
     focus: HWND,
     process: u32,
     thread: u32,
+    has_caret: bool,
 }
 
 impl PasteTarget {
@@ -246,10 +248,15 @@ impl PasteTarget {
             focus,
             process,
             thread,
+            has_caret: !focus.is_null() && info.hwndCaret == focus,
         })
     }
 
-    fn is_foreground(self) -> bool {
+    pub fn editable_foreground() -> Option<Self> {
+        Self::foreground().filter(|target| target.has_caret)
+    }
+
+    pub fn is_foreground(self) -> bool {
         Self::foreground().is_some_and(|current| {
             current.window == self.window
                 && current.process == self.process
@@ -283,6 +290,27 @@ pub fn modifiers_held() -> bool {
 pub fn key_held(key: u16) -> bool {
     // SAFETY: This queries the current state of a virtual key.
     unsafe { GetAsyncKeyState(i32::from(key)) < 0 }
+}
+
+pub fn mouse_button_held() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+        .into_iter()
+        .any(key_held)
+}
+
+pub fn cursor_in_window(hwnd: HWND) -> Option<bool> {
+    let mut cursor = POINT::default();
+    let mut window = RECT::default();
+    // SAFETY: Both output pointers are valid for these Win32 calls.
+    unsafe {
+        if GetCursorPos(&mut cursor) == 0 || GetWindowRect(hwnd, &mut window) == 0 {
+            return None;
+        }
+    }
+    Some(
+        (window.left..window.right).contains(&cursor.x)
+            && (window.top..window.bottom).contains(&cursor.y),
+    )
 }
 
 fn ctrl_v() -> bool {
@@ -553,6 +581,12 @@ pub struct Clipboard {
     pending: Option<Restore>,
 }
 
+#[derive(Default)]
+pub struct CopyResult {
+    pub pasted: bool,
+    pub clipboard_sequence: Option<u32>,
+}
+
 struct Restore {
     original: Vec<(u32, Vec<u8>)>,
     sequence: u32,
@@ -572,14 +606,14 @@ impl Clipboard {
         text: &str,
         target: Option<PasteTarget>,
         keep: bool,
-    ) -> Result<bool, &'static str> {
+    ) -> Result<CopyResult, &'static str> {
         if !self.restore(true)? {
             return Err(CLIPBOARD_BUSY);
         }
         let paste =
             !modifiers_held() && target.is_some_and(|target| target.restore_from_window(self.hwnd));
         if !paste && !keep {
-            return Ok(false);
+            return Ok(CopyResult::default());
         }
 
         let clipboard = OpenClipboardGuard::open(self.hwnd)?;
@@ -592,7 +626,10 @@ impl Clipboard {
                         && !modifiers_held()
                         && type_unicode(text)
                     {
-                        Ok(true)
+                        Ok(CopyResult {
+                            pasted: true,
+                            clipboard_sequence: None,
+                        })
                     } else {
                         Err(error)
                     };
@@ -630,7 +667,23 @@ impl Clipboard {
                     },
             });
         }
-        Ok(pasted)
+        Ok(CopyResult {
+            pasted,
+            clipboard_sequence: (keep && own_clipboard).then_some(sequence),
+        })
+    }
+
+    pub fn owns_sequence(&self, sequence: u32) -> bool {
+        // SAFETY: These Win32 calls query ownership and do not read clipboard contents.
+        unsafe { GetClipboardOwner() == self.hwnd && GetClipboardSequenceNumber() == sequence }
+    }
+
+    pub fn paste_copied(&self, target: PasteTarget, sequence: u32) -> bool {
+        target.is_foreground()
+            && !modifiers_held()
+            && !mouse_button_held()
+            && self.owns_sequence(sequence)
+            && ctrl_v()
     }
 
     pub fn restoring(&self) -> bool {

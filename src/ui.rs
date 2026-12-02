@@ -1,5 +1,4 @@
 use std::{
-    collections::VecDeque,
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool, mpsc},
     time::{Duration, Instant},
@@ -26,6 +25,8 @@ use crate::{
     tray,
 };
 
+const RETURN_TO_INPUT_WINDOW: Duration = Duration::from_secs(10);
+
 struct Session {
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
@@ -50,6 +51,7 @@ struct Delivery {
     target: Option<PasteTarget>,
     auto_paste: bool,
     keep: bool,
+    clipboard_sequence: Option<u32>,
     until: Instant,
 }
 
@@ -77,7 +79,7 @@ pub struct App {
     warm_until: Option<Instant>,
     media: Media,
     clipboard: Clipboard,
-    deliveries: VecDeque<Delivery>,
+    delivery: Option<Delivery>,
     probe: Option<mpsc::Receiver<Result<String, String>>>,
     partial: String,
     last_text: String,
@@ -208,7 +210,7 @@ impl App {
             warm_until: None,
             media: Media::default(),
             clipboard: Clipboard::new(hwnd),
-            deliveries: VecDeque::new(),
+            delivery: None,
             probe: None,
             partial: String::new(),
             last_text: String::new(),
@@ -251,6 +253,7 @@ impl App {
         }
         self.partial.clear();
         self.last_text.clear();
+        self.delivery = None;
         self.overlay.reset();
         self.status = "Đang thu âm…".into();
         self.error = false;
@@ -405,7 +408,7 @@ impl App {
             match session.events.try_recv() {
                 Ok(Event::Partial(text)) if session.show_preview && !session.fallback => {
                     if self.partial.is_empty() && !text.is_empty() {
-                        self.overlay.expanded = true;
+                        self.overlay.show_preview();
                     }
                     self.partial = text;
                 }
@@ -435,12 +438,14 @@ impl App {
                         }
                         Ok(text) => {
                             self.last_text = text.trim().to_owned();
-                            self.deliveries.push_back(Delivery {
+                            self.overlay.show_final();
+                            self.delivery = Some(Delivery {
                                 text: self.last_text.clone(),
                                 target,
                                 auto_paste,
                                 keep,
-                                until: Instant::now() + Duration::from_secs(2),
+                                clipboard_sequence: None,
+                                until: Instant::now() + RETURN_TO_INPUT_WINDOW,
                             });
                         }
                         Err(error) => self.fail(error),
@@ -486,54 +491,88 @@ impl App {
     }
 
     fn deliver(&mut self, ctx: &Context) {
-        let Some(delivery) = self.deliveries.front() else {
+        let Some(mut delivery) = self.delivery.take() else {
             return;
         };
-        if self.clipboard.restoring()
-            || (delivery.target.is_some()
-                && platform::modifiers_held()
-                && delivery.until > Instant::now())
+        if delivery
+            .clipboard_sequence
+            .is_some_and(|sequence| !self.clipboard.owns_sequence(sequence))
         {
-            ctx.request_repaint_after_for(Duration::from_millis(20), ViewportId::ROOT);
+            self.status = "Đã nhận dạng. Bộ nhớ tạm đã thay đổi.".into();
             return;
         }
-        let result = self
-            .clipboard
-            .copy(&delivery.text, delivery.target, delivery.keep);
-        if result == Err(platform::CLIPBOARD_BUSY) && delivery.until > Instant::now() {
-            ctx.request_repaint_after_for(Duration::from_millis(30), ViewportId::ROOT);
-            return;
-        }
-        let delivery = self.deliveries.pop_front().expect("Delivery present");
-        self.clipboard.poll(ctx);
-        if !self.deliveries.is_empty() {
-            ctx.request_repaint_of(ViewportId::ROOT);
-        }
-        if self.session.is_some() || self.last_text != delivery.text {
-            return;
-        }
-        self.status = match result {
-            Ok(true) if delivery.keep => "Đã dán và sao chép kết quả.".into(),
-            Ok(true) => "Đã dán kết quả.".into(),
-            Ok(false) if delivery.keep && delivery.auto_paste => {
-                "Đã sao chép kết quả. Chưa thể tự dán vào ô nhập.".into()
-            }
-            Ok(false) if delivery.keep => "Đã sao chép kết quả.".into(),
-            Ok(false) if delivery.auto_paste => "Chưa thể tự dán vào ô nhập.".into(),
-            Ok(false) => "Đã nhận dạng.".into(),
-            Err(error) => {
-                self.error = true;
-                error.into()
-            }
-        };
-        if matches!(result, Ok(true)) {
-            if self.settings.auto_hide {
-                self.overlay.expanded = false;
+        let waiting = Instant::now() < delivery.until;
+        let auto_paste = delivery.auto_paste && self.settings.auto_paste;
+        let target = if waiting
+            && auto_paste
+            && !platform::modifiers_held()
+            && !platform::mouse_button_held()
+        {
+            // Once a target is set, wait for that input instead of following focus
+            // into the next app. A session with no target can accept a new caret.
+            match delivery.target {
+                Some(target) => Some(target).filter(|target| target.is_foreground()),
+                None => PasteTarget::editable_foreground(),
             }
         } else {
-            self.overlay.expanded = true;
+            None
+        };
+        if target.is_some() && delivery.target.is_none() {
+            delivery.target = target;
         }
-        ctx.request_repaint_of(ViewportId::ROOT);
+        let mut pasted = false;
+        if let Some(sequence) = delivery.clipboard_sequence {
+            if let Some(target) = target {
+                pasted = self.clipboard.paste_copied(target, sequence);
+            }
+        } else if delivery.keep || target.is_some() {
+            if waiting && self.clipboard.restoring() {
+                self.wait_for_delivery(ctx, delivery);
+                return;
+            }
+            match self.clipboard.copy(&delivery.text, target, delivery.keep) {
+                Ok(result) => {
+                    pasted = result.pasted;
+                    delivery.clipboard_sequence = result.clipboard_sequence;
+                    if delivery.keep && delivery.clipboard_sequence.is_none() && !pasted {
+                        self.status = "Đã nhận dạng. Bộ nhớ tạm đã thay đổi.".into();
+                        return;
+                    }
+                }
+                Err(platform::CLIPBOARD_BUSY) if waiting => {
+                    self.wait_for_delivery(ctx, delivery);
+                    return;
+                }
+                Err(error) => {
+                    self.fail(error.into());
+                    return;
+                }
+            }
+        }
+        self.clipboard.poll(ctx);
+
+        let copied = delivery.clipboard_sequence.is_some();
+        let status = match (pasted, copied, auto_paste, waiting) {
+            (true, true, _, _) => "Đã dán và sao chép kết quả.",
+            (true, false, _, _) => "Đã dán kết quả.",
+            (false, true, true, true) => "Đã sao chép. Quay lại ô nhập để dán.",
+            (false, true, true, false) => "Đã sao chép kết quả. Đã hết thời gian chờ ô nhập.",
+            (false, true, false, _) => "Đã sao chép kết quả.",
+            (false, false, true, true) => "Quay lại ô nhập để dán.",
+            (false, false, true, false) => "Đã hết thời gian chờ ô nhập.",
+            (false, false, false, _) => "Đã nhận dạng.",
+        };
+        if self.status != status {
+            self.status = status.into();
+        }
+        if !pasted && auto_paste && waiting {
+            self.wait_for_delivery(ctx, delivery);
+        }
+    }
+
+    fn wait_for_delivery(&mut self, ctx: &Context, delivery: Delivery) {
+        self.delivery = Some(delivery);
+        ctx.request_repaint_after_for(Duration::from_millis(35), ViewportId::ROOT);
     }
 
     fn save(&mut self, editor: &Editor) -> Result<(), String> {
@@ -700,22 +739,26 @@ impl eframe::App for App {
             }
             Some(overlay::Action::Cancel) => self.cancel(),
             Some(overlay::Action::Settings) => self.open_settings(ctx),
+            Some(overlay::Action::DismissError) => self.error = false,
             Some(overlay::Action::Hide) | Some(overlay::Action::Expand) => {
                 self.error = false;
                 if matches!(action, Some(overlay::Action::Hide)) {
                     self.visibility_override = Some(true);
                     self.overlay.reset();
                 } else {
-                    self.overlay.expanded = true;
+                    self.overlay.reopen_final();
                 }
             }
-            Some(overlay::Action::Copy) => match self.clipboard.copy(&self.last_text, None, true) {
-                Ok(_) => {
-                    self.error = false;
-                    self.status = "Đã sao chép kết quả.".into();
+            Some(overlay::Action::Copy) => {
+                self.delivery = None;
+                match self.clipboard.copy(&self.last_text, None, true) {
+                    Ok(_) => {
+                        self.error = false;
+                        self.status = "Đã sao chép kết quả.".into();
+                    }
+                    Err(error) => self.fail(error.into()),
                 }
-                Err(error) => self.fail(error.into()),
-            },
+            }
             Some(overlay::Action::Quit) => self.quit(ctx),
             None => {}
         }
