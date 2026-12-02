@@ -23,6 +23,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Chạy kiểm thử
+        env:
+          OPENWHISPR_TEST_BROWSER: "1"
         run: cargo test --locked
 
       - name: Tạo bộ cài Windows

@@ -30,6 +30,9 @@ use windows_sys::Win32::UI::{
 
 use crate::platform::PasteTarget;
 
+#[cfg(test)]
+mod tests;
+
 const CHECK_INTERVAL: Duration = Duration::from_millis(150);
 type FocusIdentity = (usize, usize, u32, u32);
 type CheckRequest = (FocusIdentity, SyncSender<bool>);
