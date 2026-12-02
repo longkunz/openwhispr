@@ -5,14 +5,21 @@ use std::{
 };
 
 use windows::Win32::{
+    Foundation::HWND,
     System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
         CoUninitialize,
     },
     UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationTextEditPattern, IUIAutomationValuePattern,
-        UIA_EditControlTypeId, UIA_TextEditPatternId, UIA_ValuePatternId,
+        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextEditPattern,
+        IUIAutomationValuePattern, UIA_EditControlTypeId, UIA_TextEditPatternId,
+        UIA_ValuePatternId,
     },
+};
+
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::IsWindowEnabled,
+    WindowsAndMessaging::{ES_PASSWORD, ES_READONLY, GWL_STYLE, GetWindowLongPtrW},
 };
 
 use crate::platform::PasteTarget;
@@ -116,7 +123,7 @@ fn check_inputs(requests: Receiver<CheckRequest>) {
         {
             while let Ok((identity, response)) = requests.recv() {
                 let editable = focused_identity() == Some(identity)
-                    && automation_reports_editable(&automation)
+                    && automation_reports_editable(&automation, identity)
                     && focused_identity() == Some(identity);
                 let _ = response.send(editable);
             }
@@ -129,24 +136,51 @@ fn focused_identity() -> Option<FocusIdentity> {
     PasteTarget::foreground().map(PasteTarget::identity)
 }
 
-fn automation_reports_editable(automation: &IUIAutomation) -> bool {
-    // SAFETY: The caller owns a live UI Automation interface on an initialized COM thread.
+fn automation_reports_editable(automation: &IUIAutomation, identity: FocusIdentity) -> bool {
+    // SAFETY: The worker owns the COM interface on its initialized thread. The
+    // native handle came from GetGUIThreadInfo and is checked again after this call.
     unsafe {
-        let Ok(element) = automation.GetFocusedElement() else {
-            return false;
-        };
-        if !element
-            .CurrentHasKeyboardFocus()
-            .is_ok_and(|value| value.as_bool())
-            || !element
+        if let Ok(element) = automation.GetFocusedElement()
+            && element
+                .CurrentHasKeyboardFocus()
+                .is_ok_and(|value| value.as_bool())
+        {
+            return element
                 .CurrentIsEnabled()
                 .is_ok_and(|value| value.as_bool())
-            || !element
-                .CurrentIsPassword()
-                .is_ok_and(|value| !value.as_bool())
+                && element
+                    .CurrentIsPassword()
+                    .is_ok_and(|value| !value.as_bool())
+                && element_is_editable(&element);
+        }
+
+        // Some providers expose the native edit control through its focused HWND
+        // even when the global focused-element query only returns the host.
+        let (_, focused_handle, _, _) = identity;
+        let focus = focused_handle as windows_sys::Win32::Foundation::HWND;
+        if focus.is_null()
+            || IsWindowEnabled(focus) == 0
+            || GetWindowLongPtrW(focus, GWL_STYLE) & (ES_PASSWORD | ES_READONLY) as isize != 0
         {
             return false;
         }
+        automation
+            .ElementFromHandle(HWND(focus))
+            .is_ok_and(|element| {
+                element
+                    .CurrentControlType()
+                    .is_ok_and(|kind| kind == UIA_EditControlTypeId)
+                    && !element
+                        .CurrentIsPassword()
+                        .is_ok_and(|value| value.as_bool())
+                    && element_is_editable(&element)
+            })
+    }
+}
+
+fn element_is_editable(element: &IUIAutomationElement) -> bool {
+    // SAFETY: The element is used on the COM worker on which it was obtained.
+    unsafe {
         if let Ok(value) =
             element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
         {
