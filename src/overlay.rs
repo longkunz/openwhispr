@@ -279,7 +279,11 @@ impl Overlay {
 
                 if view.recording {
                     self.bars.rotate_left(1);
-                    self.bars[BAR_COUNT - 1] = (view.level * 8.0).clamp(0.0, 1.0).powf(0.75);
+                    self.bars[BAR_COUNT - 1] = if view.level.is_finite() {
+                        (view.level * 8.0).clamp(0.0, 1.0).powf(0.75)
+                    } else {
+                        0.0
+                    };
                     for (index, level) in self.bars.iter().enumerate() {
                         let half_height = 2.0 + 9.0 * level;
                         let x = pill.left() + 37.0 + index as f32 * 4.5;
