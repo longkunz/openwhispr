@@ -33,6 +33,7 @@ struct Session {
     binding: Option<u32>,
     hold: bool,
     show_preview: bool,
+    auto_paste: bool,
     target: Option<PasteTarget>,
     keep: bool,
     fallback: bool,
@@ -47,6 +48,7 @@ impl Drop for Session {
 struct Delivery {
     text: String,
     target: Option<PasteTarget>,
+    auto_paste: bool,
     keep: bool,
     until: Instant,
 }
@@ -259,6 +261,7 @@ impl App {
             binding,
             hold: self.settings.hold_to_talk,
             show_preview: streaming && self.settings.live_preview,
+            auto_paste: self.settings.auto_paste,
             target: target.filter(|_| self.settings.auto_paste),
             keep: self.settings.keep_clipboard,
             fallback: false,
@@ -274,7 +277,7 @@ impl App {
 
     fn toggle(&mut self, ctx: &Context, binding: Option<u32>, target: Option<PasteTarget>) {
         if self.session.is_some() {
-            self.stop();
+            self.stop(target);
         } else if let Err(error) = self.start(ctx, binding, target) {
             self.fail(error);
         }
@@ -295,10 +298,13 @@ impl App {
         }
     }
 
-    fn stop(&mut self) {
+    fn stop(&mut self, target: Option<PasteTarget>) {
         if let Some(session) = &mut self.session
             && let Some(stop) = session.stop.take()
         {
+            if session.auto_paste && session.target.is_none() {
+                session.target = target;
+            }
             self.status = if session.fallback {
                 "Đang gửi bản ghi…"
             } else {
@@ -381,7 +387,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|session| session.hold && session.binding == Some(event.id))
                 {
-                    self.stop();
+                    self.stop(PasteTarget::foreground());
                 }
             }
         }
@@ -415,6 +421,7 @@ impl App {
                 }
                 Ok(Event::Complete(result)) => {
                     let target = session.target;
+                    let auto_paste = session.auto_paste;
                     let keep = session.keep;
                     if self.recording() {
                         self.finish_capture();
@@ -431,8 +438,9 @@ impl App {
                             self.deliveries.push_back(Delivery {
                                 text: self.last_text.clone(),
                                 target,
+                                auto_paste,
                                 keep,
-                                until: Instant::now() + Duration::from_millis(650),
+                                until: Instant::now() + Duration::from_secs(2),
                             });
                         }
                         Err(error) => self.fail(error),
@@ -505,8 +513,13 @@ impl App {
             return;
         }
         self.status = match result {
+            Ok(true) if delivery.keep => "Đã dán và sao chép kết quả.".into(),
             Ok(true) => "Đã dán kết quả.".into(),
+            Ok(false) if delivery.keep && delivery.auto_paste => {
+                "Đã sao chép kết quả. Chưa thể tự dán vào ô nhập.".into()
+            }
             Ok(false) if delivery.keep => "Đã sao chép kết quả.".into(),
+            Ok(false) if delivery.auto_paste => "Chưa thể tự dán vào ô nhập.".into(),
             Ok(false) => "Đã nhận dạng.".into(),
             Err(error) => {
                 self.error = true;

@@ -7,6 +7,7 @@ use crate::protocol::Endpoint;
 
 pub const DEFAULT_ENDPOINT: &str = "https://stt.gehihi.dev/v1";
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Shift+Space";
+const CLIPBOARD_PREFERENCES_VERSION: u8 = 1;
 
 #[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Header {
@@ -27,6 +28,8 @@ pub struct Settings {
     pub live_preview: bool,
     pub auto_paste: bool,
     pub keep_clipboard: bool,
+    #[serde(default)]
+    clipboard_preferences_version: u8,
     pub auto_hide: bool,
     pub position: Position,
     pub sound_cues: bool,
@@ -76,6 +79,7 @@ impl Default for Settings {
             live_preview: true,
             auto_paste: true,
             keep_clipboard: true,
+            clipboard_preferences_version: CLIPBOARD_PREFERENCES_VERSION,
             auto_hide: false,
             position: Position::Right,
             sound_cues: true,
@@ -93,8 +97,18 @@ impl Settings {
 
     pub fn load(path: &Path) -> Result<Self, String> {
         match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| "Tệp cài đặt không đúng định dạng.".into()),
+            Ok(bytes) => {
+                let mut settings: Self = serde_json::from_slice(&bytes)
+                    .map_err(|_| "Tệp cài đặt không đúng định dạng.")?;
+                if settings.clipboard_preferences_version == 0 {
+                    // Older installations serialized the old clipboard default as false.
+                    if settings.auto_paste {
+                        settings.keep_clipboard = true;
+                    }
+                    settings.clipboard_preferences_version = CLIPBOARD_PREFERENCES_VERSION;
+                }
+                Ok(settings)
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(_) => Err("Không đọc được tệp cài đặt.".into()),
         }
@@ -151,5 +165,22 @@ mod tests {
         settings.streaming = false;
         settings.save(&path).unwrap();
         assert!(!Settings::load(&path).unwrap().streaming);
+    }
+
+    #[test]
+    fn upgrades_legacy_clipboard_default_and_respects_new_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cai-dat.json");
+        fs::write(&path, r#"{"auto_paste":true,"keep_clipboard":false}"#).unwrap();
+        let mut settings = Settings::load(&path).unwrap();
+        assert!(settings.keep_clipboard);
+        settings.keep_clipboard = false;
+        settings.save(&path).unwrap();
+        assert!(!Settings::load(&path).unwrap().keep_clipboard);
+
+        fs::write(&path, r#"{"auto_paste":false,"keep_clipboard":false}"#).unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert!(!settings.auto_paste);
+        assert!(!settings.keep_clipboard);
     }
 }
