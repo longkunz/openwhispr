@@ -33,12 +33,13 @@ use windows_sys::Win32::{
             GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, MA_NOACTIVATE,
             MB_ICONERROR, MessageBoxW, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
             SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WM_ACTIVATE,
-            WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
+            WM_LBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCDESTROY, WS_EX_NOACTIVATE,
         },
     },
 };
 
 const UNICODE_TEXT: u32 = 13;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "OpenWhisprRust";
 const RESTORE_DELAY: Duration = Duration::from_millis(500);
@@ -107,7 +108,8 @@ pub struct OverlayInput {
 #[derive(Default)]
 struct PointerTarget {
     previous: Cell<Option<PasteTarget>>,
-    pressed: Cell<Option<PasteTarget>>,
+    hovered: Cell<Option<PasteTarget>>,
+    pressed: Cell<Option<(PasteTarget, HWND)>>,
 }
 
 impl OverlayInput {
@@ -127,7 +129,14 @@ impl OverlayInput {
     }
 
     pub fn clicked_target(&self) -> Option<PasteTarget> {
-        self.pointer.pressed.take().or_else(PasteTarget::foreground)
+        if let Some((target, displaced_by)) = self.pointer.pressed.take() {
+            if !displaced_by.is_null() {
+                target.restore_from_window(displaced_by);
+            }
+            Some(target)
+        } else {
+            PasteTarget::foreground()
+        }
     }
 }
 
@@ -155,7 +164,12 @@ unsafe extern "system" fn overlay_proc(
     // SAFETY: OverlayInput registers this pointer and owns it until removal.
     let pointer = unsafe { &*(data as *const PointerTarget) };
     match message {
-        WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        WM_MOUSEACTIVATE => {
+            if let Some(target) = PasteTarget::foreground() {
+                pointer.hovered.set(Some(target));
+            }
+            return MA_NOACTIVATE as LRESULT;
+        }
         WM_ACTIVATE => {
             let previous = if wparam as u16 == WA_INACTIVE as u16 {
                 None
@@ -164,16 +178,26 @@ unsafe extern "system" fn overlay_proc(
             };
             pointer.previous.set(previous);
         }
+        WM_MOUSEMOVE => pointer.hovered.set(PasteTarget::foreground()),
+        WM_MOUSELEAVE => pointer.hovered.set(None),
         WM_LBUTTONDOWN => {
             let previous = pointer.previous.take();
-            // Some window managers activate the overlay before giving it the click.
-            // WM_ACTIVATE identifies which window it displaced in that case.
-            pointer.pressed.set(PasteTarget::foreground().or_else(|| {
-                // SAFETY: GetForegroundWindow has no parameters.
-                (unsafe { GetForegroundWindow() } == hwnd)
-                    .then_some(previous)
-                    .flatten()
-            }));
+            let hovered = pointer.hovered.take();
+            // SAFETY: The process output is valid for this call.
+            let (foreground, process) = unsafe {
+                let foreground = GetForegroundWindow();
+                let mut process = 0;
+                GetWindowThreadProcessId(foreground, &mut process);
+                (foreground, process)
+            };
+            let pressed = if process == std::process::id() {
+                // A click can activate our settings window before the pill receives it.
+                // Retain the external target observed during this pointer interaction.
+                previous.or(hovered).map(|target| (target, foreground))
+            } else {
+                PasteTarget::from_window(foreground).map(|target| (target, ptr::null_mut()))
+            };
+            pointer.pressed.set(pressed);
         }
         WM_NCDESTROY => {
             // SAFETY: This is the registered window and subclass ID.
@@ -234,11 +258,11 @@ impl PasteTarget {
         })
     }
 
-    fn restore_from_overlay(self, overlay: HWND) -> bool {
-        // SAFETY: Only return focus when our own overlay has it and the original
+    fn restore_from_window(self, own_window: HWND) -> bool {
+        // SAFETY: Only return focus when our own window has it and the original
         // window still belongs to the same thread and process.
         unsafe {
-            if GetForegroundWindow() == overlay && !overlay.is_null() {
+            if !own_window.is_null() && GetForegroundWindow() == own_window {
                 let mut process = 0;
                 let thread = GetWindowThreadProcessId(self.window, &mut process);
                 if process == self.process && thread == self.thread {
@@ -552,8 +576,8 @@ impl Clipboard {
         if !self.restore(true)? {
             return Err(CLIPBOARD_BUSY);
         }
-        let paste = !modifiers_held()
-            && target.is_some_and(|target| target.restore_from_overlay(self.hwnd));
+        let paste =
+            !modifiers_held() && target.is_some_and(|target| target.restore_from_window(self.hwnd));
         if !paste && !keep {
             return Ok(false);
         }
