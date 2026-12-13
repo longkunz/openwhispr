@@ -12,20 +12,62 @@ Giới hạn một bản ghi là 10 phút. Dữ liệu âm thanh nằm trong b�
 
 ## Cài đặt và biên dịch
 
-Tải gói `OpenWhispr-Windows-x64` từ lần chạy GitHub Actions thành công, giải nén rồi mở `OpenWhispr-CaiDat.exe`. Giữ tùy chọn **Mở OpenWhispr** trên màn hình cuối để chạy ngay. Bạn cũng có thể mở **OpenWhispr** từ menu Start. [GitHub Actions](https://github.com/longkunz/openwhispr/actions/workflows/rust.yml)
+### Tải bản dựng sẵn
 
-Để biên dịch trên Windows x64, cài Rust 1.88 trở lên với bộ công cụ MSVC và NSIS 3. Chạy `cargo run --locked` khi phát triển hoặc tạo bộ cài bằng các lệnh sau.
+Tải gói `OpenWhispr-Windows-x64` từ lần chạy [GitHub Actions](https://github.com/longkunz/openwhispr/actions/workflows/rust.yml) thành công, giải nén rồi mở `OpenWhispr-CaiDat.exe`. Giữ tùy chọn **Mở OpenWhispr** trên màn hình cuối để chạy ngay. Bạn cũng có thể mở **OpenWhispr** từ menu Start.
+
+### Yêu cầu môi trường (Windows 10/11 x64)
+
+- **Rust 1.88 trở lên** (`rustup` / `cargo`) kèm **MSVC Build Tools** (Desktop development with C++ trong Visual Studio hoặc Visual Studio Build Tools).
+- **NSIS 3** (chỉ cần khi đóng gói bộ cài `OpenWhispr-CaiDat.exe`).
+
+Cài nhanh Rust và NSIS bằng `winget`:
+
+```powershell
+winget install --id Rustlang.Rustup -e
+winget install --id NSIS.NSIS -e
+```
+
+Sau khi cài, mở lại PowerShell để cập nhật `PATH` (hoặc đảm bảo `PATH` có `%USERPROFILE%\.cargo\bin` và `C:\Program Files (x86)\NSIS`).
+
+### Chạy phát triển và build `.exe`
+
+- Chạy trực tiếp ở chế độ phát triển:
+
+```powershell
+cargo run --locked
+```
+
+- Build file chạy release (`target\release\openwhispr.exe`):
 
 ```powershell
 cargo build --locked --release
-makensis packaging/windows.nsi
 ```
+
+- Đóng gói bộ cài Windows (`OpenWhispr-CaiDat.exe`):
+
+```powershell
+& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" packaging/windows.nsi
+```
+
+*(Có thể gọi `makensis packaging/windows.nsi` nếu thư mục cài NSIS đã nằm trong `PATH`.)*
+
+Đầu ra sau khi build:
+- `target\release\openwhispr.exe`: Bản chạy trực tiếp (portable).
+- `OpenWhispr-CaiDat.exe`: Bộ cài đặt Windows (NSIS).
 
 ## Kiểm thử
 
 ```powershell
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+Để chạy thêm bài kiểm thử tự dán vào ô nhập trình duyệt trên Windows:
+
+```powershell
+$env:OPENWHISPR_TEST_BROWSER = "1"
 cargo test --locked
 ```
 
